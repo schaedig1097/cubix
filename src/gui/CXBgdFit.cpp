@@ -257,15 +257,14 @@ void CXBgdFit::Fit()
         fPlayer->PrintInListBox(text.str(),kError);
     text.str("");
 
-    double Area = fHistogram->Integral(fHistogram->GetXaxis()->FindBin(fBackgd.front()),fHistogram->GetXaxis()->FindBin(fBackgd.back()));
     size_t bgdLowIdx = (fBackgd.size() > 1) ? (fBackgd.size() / 2 - 1) : 0;
     size_t bgdHighIdx = fBackgd.size() / 2;
     double bgdLow = fBackgd[bgdLowIdx];
     double bgdHigh = fBackgd[bgdHighIdx];
-    double BgdArea = fBackFunction->Integral(std::min(bgdLow, bgdHigh), std::max(bgdLow, bgdHigh),1e-6)/fHistogram->GetBinWidth(1);
+    double Area = fHistogram->Integral(fHistogram->GetXaxis()->FindBin(bgdLow),fHistogram->GetXaxis()->FindBin(bgdHigh));
+    double BgdArea = fBackFunction->Integral(bgdLow,bgdHigh,1e-6)/fHistogram->GetBinWidth(1);
     double CorrArea = Area-BgdArea;
     double CorrAreaErr  = sqrt(4*Area + 4*BgdArea);
-
     double Mean = fHistogram->GetXaxis()->GetBinCenter(fHistogram->GetMaximumBin());
 
     Double_t Area_eff = 0.;
