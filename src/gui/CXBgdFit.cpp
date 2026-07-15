@@ -265,6 +265,7 @@ void CXBgdFit::Fit()
     double BgdArea = fBackFunction->Integral(bgdLow,bgdHigh,1e-6)/fHistogram->GetBinWidth(1);
     double CorrArea = Area-BgdArea;
     double CorrAreaErr  = sqrt(4*Area + 4*BgdArea);
+
     double Mean = fHistogram->GetXaxis()->GetBinCenter(fHistogram->GetMaximumBin());
 
     Double_t Area_eff = 0.;
