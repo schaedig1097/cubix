@@ -71,7 +71,7 @@ class CXSavedList;
 
 using namespace std;
 
-class CXMainWindow : public  TGMainFrame
+class CXMainWindow : public TGMainFrame
 {
     RQ_OBJECT("CXMainWindow");
 
@@ -105,8 +105,7 @@ public:
     };
 
 protected:
-
-    TGMenuBar   *fMenuBar = nullptr;
+    TGMenuBar *fMenuBar = nullptr;
     TGPopupMenu *fMenuFile = nullptr;
     TGPopupMenu *fMenuView = nullptr;
     TGPopupMenu *fMenuTools = nullptr;
@@ -142,21 +141,21 @@ protected:
 
     TGCanvas *fTGCanvas = nullptr;
 
-    TGTab    *fCanvasTab = nullptr;
-    TList    *fCanvasTabList = nullptr;
+    TGTab *fCanvasTab = nullptr;
+    TList *fCanvasTabList = nullptr;
 
-    CXFileList      *fFileList = nullptr;
+    CXFileList *fFileList = nullptr;
 
-    CXGuiToolbar    *fToolBar = nullptr;
-    CXBgdUtility    *fBkdSubtract = nullptr;
-    CXGuiENSDFPlayer   *fLSPlayerTool = nullptr;
-    CXHist1DPlayer  *fHist1DPlayer = nullptr;
-    CXHist1DCalib  *fHist1DCalib = nullptr;
+    CXGuiToolbar *fToolBar = nullptr;
+    CXBgdUtility *fBkdSubtract = nullptr;
+    CXGuiENSDFPlayer *fLSPlayerTool = nullptr;
+    CXHist1DPlayer *fHist1DPlayer = nullptr;
+    CXHist1DCalib *fHist1DCalib = nullptr;
     CXFitEfficiency *fHistEffFit = nullptr;
-    CXAngCorrPlayer  *fAngCorrPlayer = nullptr;
+    CXAngCorrPlayer *fAngCorrPlayer = nullptr;
 
-    CXHist2DPlayer  *fHist2DPlayer = nullptr;
-    CXRad2DPlayer   *fRad2DPlayer = nullptr;
+    CXHist2DPlayer *fHist2DPlayer = nullptr;
+    CXRad2DPlayer *fRad2DPlayer = nullptr;
     CXRadCubePlayer *fRadCubePlayer = nullptr;
     CXSavedList *fSavedList = nullptr;
     CXWSManager *fWSManager = nullptr;
@@ -197,16 +196,15 @@ protected:
 
     TList *fListOfSavedGates = nullptr;
 
-    double fSavedRangeXMin=0.;
-    double fSavedRangeXMax=0.;
+    double fSavedRangeXMin = 0.;
+    double fSavedRangeXMax = 0.;
 
     vector<int> fColorWheel;
 
 public:
+    CXGammaSearch *fGammaSearchWindow = nullptr;
 
-    CXGammaSearch   *fGammaSearchWindow = nullptr;
-
-    CXNucChart   *fNucChartWindow = nullptr;
+    CXNucChart *fNucChartWindow = nullptr;
 
 public:
     CXMainWindow(const TGWindow *p, UInt_t w, UInt_t h);
@@ -223,25 +221,25 @@ public:
 
     void HandleMenu(Int_t id);
 
-    CXCanvas *GetCanvas(){return fCanvas;}
-    TRootEmbeddedCanvas *GetROOTCanvas() {return fRootCanvas;}
+    CXCanvas *GetCanvas() { return fCanvas; }
+    TRootEmbeddedCanvas *GetROOTCanvas() { return fRootCanvas; }
 
-    TList *GetListOfCanvases(){return fListOfCanvases;}
+    TList *GetListOfCanvases() { return fListOfCanvases; }
 
     void SaveCanvasAs();
-    void NewTab(Int_t px=1, Int_t py=1, const TString &name="");
+    void NewTab(Int_t px = 1, Int_t py = 1, const TString &name = "");
     void CloseTab(TGTab *tab, Int_t tabnr);
-    void CloseCanvasTab(Int_t n){return CloseTab(fCanvasTab,n);}
+    void CloseCanvasTab(Int_t n) { return CloseTab(fCanvasTab, n); }
     void CloseToolsTab(Int_t tabnr);
-    void DoTab(Int_t tabnr=0);
+    void DoTab(Int_t tabnr = 0);
 
     void DoDraw(TObject *obj, TString DrawOpt);
 
     void RefreshPads();
     void DoRefresh();
 
-    void OpenTreeViewer(){Emit("OpenTreeViewer()");}   //*SIGNAL*
-    void OpenLS(){Emit("OpenLS()");} //*SIGNAL*
+    void OpenTreeViewer() { Emit("OpenTreeViewer()"); } //*SIGNAL*
+    void OpenLS() { Emit("OpenLS()"); }                 //*SIGNAL*
 
     TH1 *GetHisto(TVirtualPad *pad = nullptr, bool GetFirst = true);
     TGraph *GetGraph(TVirtualPad *pad = nullptr, bool GetFirst = true);
@@ -256,54 +254,57 @@ public:
 
     void InitRadCubePlayer(CXRadReader *radreader);
 
-    void HistScale(Float_t scaleFact=1, TObject *c=nullptr);
+    void HistScale(Float_t scaleFact = 1, TObject *c = nullptr);
     void HistCalib(TObject *c);
-    void GraphScale(Float_t scaleFact=1, TObject *c=nullptr);
+    void GraphScale(Float_t scaleFact = 1, TObject *c = nullptr);
     void HistNorm(TObject *c);
-    void Rebin2D(Int_t RebinX=2, Int_t RebinY=2, TObject *c=nullptr);
+    void Rebin1D(Int_t RebinX = 2, TObject *c = nullptr);
+    void Rebin2D(Int_t RebinX = 2, Int_t RebinY = 2, TObject *c = nullptr);
     void PopUpEval2DBackground(TObject *c);
 
     void OpenFile(TString filename);
 
-    TVirtualPad *GetSelectedPad(){return fSelectedPad;}
-    void SetSelectedPad(TVirtualPad *pad){fSelectedPad = pad;}
+    TVirtualPad *GetSelectedPad() { return fSelectedPad; }
+    void SetSelectedPad(TVirtualPad *pad) { fSelectedPad = pad; }
 
-    Bool_t IsCtrlOn(){return fCTRL;}
-    Bool_t IsShiftOn(){return fSHIFT;}
+    Bool_t IsCtrlOn() { return fCTRL; }
+    Bool_t IsShiftOn() { return fSHIFT; }
 
-    CXSavedList *GetSaveList(){return fSavedList;}
+    CXSavedList *GetSaveList() { return fSavedList; }
 
-    TList *GetSavedGatesList(){return fListOfSavedGates;}
+    TList *GetSavedGatesList() { return fListOfSavedGates; }
 
-    CXGuiENSDFPlayer *GetLSPlayer(){return fLSPlayerTool;}
+    CXGuiENSDFPlayer *GetLSPlayer() { return fLSPlayerTool; }
 
     static void SetPalette();
 
-    bool is_db_loaded(){return fdb_loaded;}
-    void pause_db_loading(bool _on){fdb_loading_paused = _on;}
+    bool is_db_loaded() { return fdb_loaded; }
+    void pause_db_loading(bool _on) { fdb_loading_paused = _on; }
 
-    CXWSManager *GetWSManager() {return fWSManager;}
-    void SetWorkSpaceDirectory(TString _ws_dir) {fWSManager->SetWSDirectory(_ws_dir);fWSManager->RefreshWS();}
-    void LoadWorkSpace(TString _ws) {fWSManager->LoadWS(_ws);}
+    CXWSManager *GetWSManager() { return fWSManager; }
+    void SetWorkSpaceDirectory(TString _ws_dir)
+    {
+        fWSManager->SetWSDirectory(_ws_dir);
+        fWSManager->RefreshWS();
+    }
+    void LoadWorkSpace(TString _ws) { fWSManager->LoadWS(_ws); }
 
-    CXAngCorrPlayer *GetAngCorrPlayer() {return fAngCorrPlayer;}
+    CXAngCorrPlayer *GetAngCorrPlayer() { return fAngCorrPlayer; }
 
 protected:
-
 private:
-
-    void ToggleTab(Bool_t &Enable, TGCompositeFrame *tab, const char * name);
-    void SaveHistTo(){fCanvas->SaveHistTo();}
+    void ToggleTab(Bool_t &Enable, TGCompositeFrame *tab, const char *name);
+    void SaveHistTo() { fCanvas->SaveHistTo(); }
 
     std::future<void> loadingFuture;
-    bool fdb_loaded=false;
+    bool fdb_loaded = false;
     bool fstop_db_loading = false;
-    bool fdb_loading_paused=false;
+    bool fdb_loading_paused = false;
 
     void load_tkn_db();
     void wait();
 
-    ClassDef(CXMainWindow,0)
+    ClassDef(CXMainWindow, 0)
 };
 
 R__EXTERN ULong_t CXred;
@@ -312,10 +313,10 @@ R__EXTERN ULong_t CXblack;
 R__EXTERN ULong_t CXgreen;
 R__EXTERN ULong_t CXorange;
 
-//#define ERR_MESS  std::cout<<"\e[0;3;31m -- ERROR   : "
-//#define WARN_MESS std::cout<<"\e[0;3;33m -- WARNNING: "
-//#define INFO_MESS std::cout<<"\e[0;3;32m -- INFO    : "
-//#define END_MESS  "\e[0;3m"
-//#define ENDL END_MESS<<std::endl
+// #define ERR_MESS  std::cout<<"\e[0;3;31m -- ERROR   : "
+// #define WARN_MESS std::cout<<"\e[0;3;33m -- WARNNING: "
+// #define INFO_MESS std::cout<<"\e[0;3;32m -- INFO    : "
+// #define END_MESS  "\e[0;3m"
+// #define ENDL END_MESS<<std::endl
 
 #endif
