@@ -210,7 +210,7 @@ void CXMainWindow::Init()
     fMenuOptions->AddEntry("Show Stats", M_ShowStats, nullptr, gClient->GetPicture("stats.png"));
     fMenuOptions->AddEntry("Show Title", M_ShowTitle, nullptr, gClient->GetPicture("eve_text.gif"));
 
-    gStyle->SetOptTitle(0);
+    gStyle->SetOptTitle(1);
     gStyle->SetOptStat(0);
 
     fMenuOptions->Connect("Activated(Int_t)", "CXMainWindow", this, "HandleMenu(Int_t)");
