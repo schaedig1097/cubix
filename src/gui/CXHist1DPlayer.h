@@ -35,10 +35,10 @@
 #define CXHist1DPlayer_H
 
 #include "RQ_OBJECT.h"
-#include "TGFrame.h"
-#include "TObject.h"
 #include "TGComboBox.h"
+#include "TGFrame.h"
 #include "TGNumberEntry.h"
+#include "TObject.h"
 
 using namespace std;
 
@@ -55,71 +55,70 @@ class CXFit;
 class CXBgdFit;
 class CXWorkspace;
 
-class CXHist1DPlayer : public  TGVerticalFrame
+class CXHist1DPlayer : public TGVerticalFrame
 {
     RQ_OBJECT("CXHist1DPlayer");
 
-public:
+  public:
     TGCheckButton *fUseLT, *fUseRT;
-    TGCheckButton *fFixFWHM, *fFWHMFromWS, *fFixLT, *fFixRT, *fFixMean, *fFixAmpli;
+    TGCheckButton *fFixFWHM, *fFWHMFromWS, *fLinkFWHM, *fFixLT, *fFixRT, *fLinkLT, *fLinkRT, *fFixMean, *fFixAmpli;
     TGCheckButton *fBckStep, *fBckPol1, *fBckExp;
     TGCheckButton *fBckPol1_Bgd, *fBckExp_Bgd;
-    TGNumberEntry *fFWHMSigma;
-    TGNumberEntry *fNE_FWHM[3];
-    TGNumberEntry *fNE_LT[3];
-    TGNumberEntry *fNE_RT[3];
-    TGTextEntry   *fFitOptions;
+    TGNumberEntry* fFWHMSigma;
+    TGNumberEntry* fNE_FWHM[3];
+    TGNumberEntry* fNE_LT[3];
+    TGNumberEntry* fNE_RT[3];
+    TGTextEntry*   fFitOptions;
 
-    bool fUseStep = true;
-    bool fUsePol1 = false;
-    bool fUseExp = false;
-    bool fUseFWHM = false;
+    bool   fUseStep        = true;
+    bool   fUsePol1        = false;
+    bool   fUseExp         = false;
+    bool   fUseFWHM        = false;
     double fFWHMSigmaValue = 2.;
 
     bool fUseBgdPol1 = false;
-    bool fUseBgdExp = false;
+    bool fUseBgdExp  = false;
 
-    bool DoNewFit = false;
+    bool DoNewFit    = false;
     bool DoNewBgdFit = false;
 
-private:
+  private:
+    CXMainWindow* fMainWindow = nullptr;
 
-    CXMainWindow *fMainWindow = nullptr;
+    TGNumberEntry* fSigmaSPEntry     = nullptr;
+    TGNumberEntry* fThresholdSPEntry = nullptr;
+    TGNumberEntry* fTextSize         = nullptr;
 
-    TGNumberEntry *fSigmaSPEntry = nullptr;
-    TGNumberEntry *fThresholdSPEntry = nullptr;
-    TGNumberEntry *fTextSize = nullptr;
+    TGComboBox*    fMinimizer  = nullptr;
+    TGComboBox*    fAlgorithm  = nullptr;
+    TGNumberEntry* fTolenrance = nullptr;
+    TGNumberEntry* fPrintLevel = nullptr;
 
-    TGComboBox *fMinimizer = nullptr;
-    TGComboBox *fAlgorithm = nullptr;
-    TGNumberEntry *fTolenrance = nullptr;
-    TGNumberEntry *fPrintLevel = nullptr;
-
-    TList *fListOfFitObjects = nullptr;
-    TList *fListOfFitObjectsSaved = nullptr;
-    TList *fListOfBgdFitObjects = nullptr;
+    TList* fListOfFitObjects      = nullptr;
+    TList* fListOfFitObjectsSaved = nullptr;
+    TList* fListOfBgdFitObjects   = nullptr;
 
     vector<Float_t> fEnergies;
     vector<Float_t> fFitEnergies;
     vector<Float_t> fFitBackgd;
 
-    TH1 *fCurrentHist = nullptr;
+    TH1* fCurrentHist = nullptr;
 
-    TF1 *fFitFunction = nullptr;
-    TF1 *fBackFunction = nullptr;
-    TF1 *fResidue = nullptr;
-    TList *fListOfPeakFunctions = nullptr;
+    TF1*   fFitFunction         = nullptr;
+    TF1*   fBackFunction        = nullptr;
+    TF1*   fResidue             = nullptr;
+    TList* fListOfPeakFunctions = nullptr;
 
-    TGListBox *fFitResultsBox = nullptr;
+    TGListBox* fFitResultsBox = nullptr;
 
-    CXFit     *fCurrentFit = nullptr;
-    CXBgdFit  *fCurrentBgdFit = nullptr;
+    CXFit*    fCurrentFit    = nullptr;
+    CXBgdFit* fCurrentBgdFit = nullptr;
 
-public:
-    CXHist1DPlayer(const TGCompositeFrame *MotherFrame, UInt_t w, UInt_t h);
+  public:
+    CXHist1DPlayer(const TGCompositeFrame* MotherFrame, UInt_t w, UInt_t h);
     ~CXHist1DPlayer();
 
-    Bool_t IsCurrentFit(){return DoNewFit;}
+    Bool_t IsCurrentFit() { return DoNewFit; }
 
     void PeakSearch();
     void PeakSearchClear();
@@ -127,31 +126,31 @@ public:
     void NewBgdFit();
     void LastFit();
 
-    void EndFit(){DoNewFit = false;}
+    void EndFit() { DoNewFit = false; }
     void DoFit();
     void DoBgdFit();
     void ClearFits();
-    void RemoveFit(CXFit *fit);
-    void RemoveBgdFit(CXBgdFit *fit);
+    void RemoveFit(CXFit* fit);
+    void RemoveBgdFit(CXBgdFit* fit);
 
-    void HandleMouse(Int_t EventType,Int_t EventX,Int_t EventY, TObject* selected);
+    void HandleMouse(Int_t EventType, Int_t EventX, Int_t EventY, TObject* selected);
     void HandleMyButton();
 
-    TGListBox *GetFitResultsBox(){return fFitResultsBox;}
-    void PrintInListBox(TString mess, Int_t Type);
+    TGListBox* GetFitResultsBox() { return fFitResultsBox; }
+    void       PrintInListBox(TString mess, Int_t Type);
 
-    CXMainWindow *GetMainWindow(){return fMainWindow;}
-    void SetMainWindow(CXMainWindow *w);
+    CXMainWindow* GetMainWindow() { return fMainWindow; }
+    void          SetMainWindow(CXMainWindow* w);
 
-    void UpdateMinimizer();
-    const char *GetMinimizer() {return fMinimizer->GetSelectedEntry()->GetTitle();}
-    const char *GetAlgorithm() {return fAlgorithm->GetSelectedEntry()->GetTitle();}
-    Double_t GetTolerance() {return fTolenrance->GetNumber();}
-    Int_t GetPrintLevel() {return fPrintLevel->GetNumber();}
+    void        UpdateMinimizer();
+    const char* GetMinimizer() { return fMinimizer->GetSelectedEntry()->GetTitle(); }
+    const char* GetAlgorithm() { return fAlgorithm->GetSelectedEntry()->GetTitle(); }
+    Double_t    GetTolerance() { return fTolenrance->GetNumber(); }
+    Int_t       GetPrintLevel() { return fPrintLevel->GetNumber(); }
 
     void SaveFit();
 
-    ClassDef(CXHist1DPlayer,0);
+    ClassDef(CXHist1DPlayer, 0);
 };
 
 #endif

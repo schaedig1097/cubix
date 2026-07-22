@@ -34,10 +34,10 @@
 #ifndef CXFit_H
 #define CXFit_H
 
+#include "TObject.h"
+
 #include <sstream>
 #include <vector>
-
-#include "TObject.h"
 
 class CXHist1DPlayer;
 class TVirtualPad;
@@ -48,58 +48,62 @@ class CXWorkspace;
 
 class CXFit : public TObject
 {
-private:
-    CXHist1DPlayer *fPlayer         = nullptr;
-    TList       *fListOfArrows      = nullptr;
-    TVirtualPad *fPad               = nullptr;
+  private:
+    CXHist1DPlayer* fPlayer       = nullptr;
+    TList*          fListOfArrows = nullptr;
+    TVirtualPad*    fPad          = nullptr;
 
-    TH1         *fHistogram         = nullptr;
+    TH1* fHistogram = nullptr;
 
-    TF1         *fFitFunction       = nullptr;
-    TF1         *fBackFunction      = nullptr;
-    TF1         *fResidue           = nullptr;
-    TList       *fListOfPeaks       = nullptr;
+    TF1*   fFitFunction  = nullptr;
+    TF1*   fBackFunction = nullptr;
+    TF1*   fResidue      = nullptr;
+    TList* fListOfPeaks  = nullptr;
 
     std::vector<Double_t> fEnergies;
-    std::vector<Bool_t> fFixedMean;
+    std::vector<Bool_t>   fFixedMean;
     std::vector<Double_t> fBackgd;
 
-    CXWorkspace *fWorkspace = nullptr;
+    CXWorkspace* fWorkspace = nullptr;
 
     std::ostringstream fsavedStream;
 
     Bool_t fBindFWHM = false;
+    Bool_t fBindLT   = false;
+    Bool_t fBindRT   = false;
 
-public:
-    CXFit(TH1 *hist, TVirtualPad *pad, CXHist1DPlayer *player, CXWorkspace *_workspace=nullptr);
-    CXFit(const CXFit &other);  // Copy constructor
-    CXFit& operator=(const CXFit &other);  // Copy assignment operator
+  public:
+    CXFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWorkspace* _workspace = nullptr);
+    CXFit(const CXFit& other);            // Copy constructor
+    CXFit& operator=(const CXFit& other); // Copy assignment operator
     virtual ~CXFit();
 
     virtual TObject* Clone(const char* newname = "") const override;
 
-    void UpdateFit(TH1 *hist, TVirtualPad *pad, CXHist1DPlayer *player, CXWorkspace *_workspace=nullptr);
+    void UpdateFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWorkspace* _workspace = nullptr);
 
     void AddArrow(Double_t Energy);
-    void RemoveArrow(CXArrow *arrow = nullptr);
+    void RemoveArrow(CXArrow* arrow = nullptr);
     void DrawArrows();
     void Update();
     void Fit();
 
-    Double_t DoubleTailedStepedGaussian(Double_t*xx,Double_t*pp);
-    Double_t StepedBackground(Double_t*xx,Double_t*pp);
-    Double_t PeakFunction(Double_t*xx,Double_t*pp);
-    Double_t Residue(Double_t*xx,Double_t*pp);
+    Double_t DoubleTailedStepedGaussian(Double_t* xx, Double_t* pp);
+    Double_t StepedBackground(Double_t* xx, Double_t* pp);
+    Double_t PeakFunction(Double_t* xx, Double_t* pp);
+    Double_t Residue(Double_t* xx, Double_t* pp);
 
-    TVirtualPad *GetPad() {return fPad;}
+    TVirtualPad* GetPad() { return fPad; }
 
-    void Clear(TVirtualPad *pad = nullptr);
+    void Clear(TVirtualPad* pad = nullptr);
 
     TString Save();
 
     void BindFWHM(Bool_t on);
+    void BindLT(Bool_t on);
+    void BindRT(Bool_t on);
 
-    ClassDefOverride(CXFit,0);
+    ClassDefOverride(CXFit, 0);
 };
 
 #endif
