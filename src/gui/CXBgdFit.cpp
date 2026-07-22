@@ -79,13 +79,6 @@ void CXBgdFit::AddArrow(Double_t Energy)
     Int_t Bin = fHistogram->FindBin(Energy);
     Double_t Value = fHistogram->GetBinContent(Bin);
 
-    for(int i=fHistogram->FindBin(Energy)-2 ; i<=fHistogram->FindBin(Energy)+2 ; i++){
-        if(i>0 && fHistogram->GetBinContent(i)>Value){
-            Value = fHistogram->GetBinContent(i);
-            Bin = i;
-        }
-    }
-
     Energy = fHistogram->GetBinCenter(Bin);
     Double_t MaxGlob = fHistogram->GetMaximum();
     auto *arrow = new CXArrow(this,Energy,(Value + MaxGlob/100.) ,(Value +MaxGlob/15.),0.01,0.03,"<|");
