@@ -293,6 +293,16 @@ void CXBgdFit::Fit()
     fPlayer->PrintInListBox(text.str(),kInfo);
     text.str("");
 
+    text<<left<<setw(11)<<"L_C(95%)"<<": "<<setprecision(7)<<setw(10)<<1.645*sqrt(2*BgdArea);
+    cout<<text.str()<<endl;
+    fPlayer->PrintInListBox(text.str(),kInfo);
+    text.str("");
+
+    text<<left<<setw(11)<<"L_D(95%)"<<": "<<setprecision(7)<<setw(10)<<std::pow(1.64,2)+2*1.645*sqrt(2*BgdArea);
+    cout<<text.str()<<endl;
+    fPlayer->PrintInListBox(text.str(),kInfo);
+    text.str("");
+
     if(Area_eff>0.) {
         text<<left<<setw(11)<<"Mean"<<": "<<setprecision(7)<<setw(10)<<Mean;
         cout<<text.str()<<endl;
