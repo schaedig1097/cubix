@@ -265,15 +265,15 @@ CXHist1DPlayer::CXHist1DPlayer(const TGCompositeFrame *MotherFrame, UInt_t w, UI
 
     fHorizontalFrame = new TGCompositeFrame(fGroupFrame, 60, 20, kHorizontalFrame);
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, "Value: "),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 3, 3, 0, 0));
-    fNE_FWHM[1] = new TGNumberEntry(fHorizontalFrame, (Double_t)2, 5,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAPositive ,TGNumberFormat::kNELNoLimits);
+    fNE_FWHM[1] = new TGNumberEntry(fHorizontalFrame, (Double_t)2.7, 5,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAPositive ,TGNumberFormat::kNELNoLimits);
     fHorizontalFrame->AddFrame(fNE_FWHM[1],new TGLayoutHints(kLHintsTop | kLHintsLeft| kLHintsExpandX,5,5,0,0));
 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, " <"),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 0, 5, 0, 0));
-    fNE_FWHM[0] = new TGNumberEntry(fHorizontalFrame, (Double_t)5, 5,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAPositive ,TGNumberFormat::kNELNoLimits);
+    fNE_FWHM[0] = new TGNumberEntry(fHorizontalFrame, (Double_t)5.5, 5,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAPositive ,TGNumberFormat::kNELNoLimits);
     fHorizontalFrame->AddFrame(fNE_FWHM[0],new TGLayoutHints(kLHintsTop | kLHintsLeft| kLHintsExpandX,5,5,0,0));
 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, " <"),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 0, 5, 0, 0));
-    fNE_FWHM[2] = new TGNumberEntry(fHorizontalFrame, (Double_t)10, 5,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAPositive ,TGNumberFormat::kNELNoLimits);
+    fNE_FWHM[2] = new TGNumberEntry(fHorizontalFrame, (Double_t)7.5, 5,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAPositive ,TGNumberFormat::kNELNoLimits);
     fHorizontalFrame->AddFrame(fNE_FWHM[2],new TGLayoutHints(kLHintsCenterY | kLHintsLeft| kLHintsExpandX,5,5,0,0));
     fGroupFrame->AddFrame(fHorizontalFrame,new TGLayoutHints(kLHintsCenterY | kLHintsLeft | kLHintsExpandX,-10,-10,0,5));
 
@@ -292,15 +292,15 @@ CXHist1DPlayer::CXHist1DPlayer(const TGCompositeFrame *MotherFrame, UInt_t w, UI
 
     fHorizontalFrame = new TGCompositeFrame(fGroupFrame, 60, 20, kHorizontalFrame);
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, "Value: "),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 3, 3, 0, 0));
-    fNE_LT[1] = new TGNumberEntry(fHorizontalFrame, (Double_t)-5, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)-5 ,(Double_t)-0.1);
+    fNE_LT[1] = new TGNumberEntry(fHorizontalFrame, (Double_t)-5.5, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)-5 ,(Double_t)-0.1);
     fHorizontalFrame->AddFrame(fNE_LT[1],new TGLayoutHints(kLHintsTop | kLHintsLeft| kLHintsExpandX,5,5,0,0));
 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, " <"),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 0, 5, 0, 0));
-    fNE_LT[0] = new TGNumberEntry(fHorizontalFrame, (Double_t)-2, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)-5 ,(Double_t)-0.1);
+    fNE_LT[0] = new TGNumberEntry(fHorizontalFrame, (Double_t)-1.2, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)-5 ,(Double_t)-0.1);
     fHorizontalFrame->AddFrame(fNE_LT[0],new TGLayoutHints(kLHintsTop | kLHintsLeft| kLHintsExpandX,5,5,0,0));
 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, " <"),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 0, 5, 0, 0));
-    fNE_LT[2] = new TGNumberEntry(fHorizontalFrame, (Double_t)-0.1, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)-5 ,(Double_t)-0.1);
+    fNE_LT[2] = new TGNumberEntry(fHorizontalFrame, (Double_t)-0.8, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)-5 ,(Double_t)-0.1);
     fHorizontalFrame->AddFrame(fNE_LT[2],new TGLayoutHints(kLHintsCenterY | kLHintsLeft| kLHintsExpandX,5,5,0,0));
     fGroupFrame->AddFrame(fHorizontalFrame,new TGLayoutHints(kLHintsCenterY | kLHintsLeft | kLHintsExpandX,-10,-10,0,5));
 
@@ -319,15 +319,15 @@ CXHist1DPlayer::CXHist1DPlayer(const TGCompositeFrame *MotherFrame, UInt_t w, UI
 
     fHorizontalFrame = new TGCompositeFrame(fGroupFrame, 60, 20, kHorizontalFrame);
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, "Value: "),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 3, 3, 0, 0));
-    fNE_RT[1] = new TGNumberEntry(fHorizontalFrame, (Double_t)0.1, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)0.1 ,(Double_t)5);
+    fNE_RT[1] = new TGNumberEntry(fHorizontalFrame, (Double_t)0.8, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)0.1 ,(Double_t)5);
     fHorizontalFrame->AddFrame(fNE_RT[1],new TGLayoutHints(kLHintsTop | kLHintsLeft| kLHintsExpandX,5,5,0,0));
 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, " <"),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 0, 5, 0, 0));
-    fNE_RT[0] = new TGNumberEntry(fHorizontalFrame, (Double_t)2, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)0.1 ,(Double_t)5);
+    fNE_RT[0] = new TGNumberEntry(fHorizontalFrame, (Double_t)1.2, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)0.1 ,(Double_t)5);
     fHorizontalFrame->AddFrame(fNE_RT[0],new TGLayoutHints(kLHintsTop | kLHintsLeft| kLHintsExpandX,5,5,0,0));
 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, " <"),new TGLayoutHints(kLHintsCenterY | kLHintsLeft, 0, 5, 0, 0));
-    fNE_RT[2] = new TGNumberEntry(fHorizontalFrame, (Double_t)5, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)0.1 ,(Double_t)5);
+    fNE_RT[2] = new TGNumberEntry(fHorizontalFrame, (Double_t)5.5, 7,0, TGNumberFormat::kNESReal, TGNumberFormat::kNEAAnyNumber ,TGNumberFormat::kNELLimitMinMax, (Double_t)0.1 ,(Double_t)5);
     fHorizontalFrame->AddFrame(fNE_RT[2],new TGLayoutHints(kLHintsCenterY | kLHintsLeft| kLHintsExpandX,5,5,0,0));
     fGroupFrame->AddFrame(fHorizontalFrame,new TGLayoutHints(kLHintsCenterY | kLHintsLeft | kLHintsExpandX,-10,-10,0,5));
 
@@ -337,11 +337,6 @@ CXHist1DPlayer::CXHist1DPlayer(const TGCompositeFrame *MotherFrame, UInt_t w, UI
     fGroupFrame->SetTitlePos(TGGroupFrame::kLeft); // right aligned
     AddFrame(fGroupFrame, new TGLayoutHints(kLHintsTop | kLHintsLeft | kLHintsExpandY | kLHintsExpandX, 3, 3, 0, 0));
 
-
-    fFitResultsBox = new TGListBox(fGroupFrame);
-    fFitResultsBox->GetContainer()->RemoveInput(kButtonReleaseMask | kButtonMotionMask);
-    fGroupFrame->AddFrame(fFitResultsBox, new TGLayoutHints(kLHintsExpandX | kLHintsExpandY,-10,-10,0,0));
-
     fHorizontalFrame = new TGCompositeFrame(fGroupFrame, 60, 20, kHorizontalFrame);
     TGTextButton *Save = new TGTextButton(fHorizontalFrame, "Save fit result");
     Save->SetTextColor(CXred);
@@ -349,6 +344,10 @@ CXHist1DPlayer::CXHist1DPlayer(const TGCompositeFrame *MotherFrame, UInt_t w, UI
     fHorizontalFrame->AddFrame(Save,new TGLayoutHints(kLHintsCenterY | kLHintsExpandX,20,20,0,0));
 
     fGroupFrame->AddFrame(fHorizontalFrame,new TGLayoutHints(kLHintsTop | kLHintsLeft | kLHintsExpandX,-10,-10,5,5));
+
+    fFitResultsBox = new TGListBox(fGroupFrame);
+    fFitResultsBox->GetContainer()->RemoveInput(kButtonReleaseMask | kButtonMotionMask);
+    fGroupFrame->AddFrame(fFitResultsBox, new TGLayoutHints(kLHintsExpandX | kLHintsExpandY,-10,-10,0,0));
 
     HandleMyButton();
 
