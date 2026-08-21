@@ -159,24 +159,12 @@ void CXFit::UpdateFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWor
 
 void CXFit::AddArrow(Double_t Energy)
 {
-    Int_t    Bin   = fHistogram->FindBin(Energy);
+    Int_t Bin = fHistogram->FindBin(Energy);
     Double_t Value = fHistogram->GetBinContent(Bin);
 
-    if (fListOfArrows->GetEntries() == 1)
-    {
-        for (int i = fHistogram->FindBin(Energy) - 2; i <= fHistogram->FindBin(Energy) + 2; i++)
-        {
-            if (i > 0 && fHistogram->GetBinContent(i) > Value)
-            {
-                Value = fHistogram->GetBinContent(i);
-                Bin   = i;
-            }
-        }
-    }
-
-    Energy           = fHistogram->GetBinCenter(Bin);
+    Energy = fHistogram->GetBinCenter(Bin);
     Double_t MaxGlob = fHistogram->GetMaximum();
-    auto*    arrow   = new CXArrow(this, Energy, (Value + MaxGlob / 100.), (Value + MaxGlob / 15.), 0.01, 0.03, "<|");
+    auto *arrow = new CXArrow(this,Energy,(Value + MaxGlob/100.) ,(Value +MaxGlob/15.),0.01,0.03,"<|");
     arrow->SetAngle(30);
     arrow->SetLineWidth(2);
     arrow->Draw();
