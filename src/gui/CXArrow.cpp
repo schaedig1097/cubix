@@ -56,6 +56,7 @@ CXArrow::CXArrow(const CXArrow &other) : TArrow(other), fTextSize(other.fTextSiz
 
     fLatex = other.fLatex ? new TLatex(*other.fLatex) : nullptr;
     fBox = other.fBox ? new CXArrowBox(*other.fBox) : nullptr;
+    if(fBox) fBox->SetArrow(this);
 }
 
 CXArrow::~CXArrow() {
@@ -79,6 +80,7 @@ CXArrow &CXArrow::operator=(const CXArrow &other) {
 
     fLatex = other.fLatex ? new TLatex(*other.fLatex) : nullptr;
     fBox = other.fBox ? new CXArrowBox(*other.fBox) : nullptr;
+    if(fBox) fBox->SetArrow(this);
 
     return *this;
 }
@@ -105,14 +107,20 @@ void CXArrow::Set(Double_t X, Double_t Y1, Double_t Y2)
 
 void CXArrow::RemoveArrow()
 {
-    if(fFit) fFit->RemoveArrow(this);
-    if(fBgdFit) fBgdFit->RemoveArrow(this);
+    // The fit owns and deletes this arrow: copy the members first and do not touch 'this' afterwards
+    CXFit *fit = fFit;
+    CXBgdFit *bgdfit = fBgdFit;
+    if(fit) fit->RemoveArrow(this);
+    else if(bgdfit) bgdfit->RemoveArrow(this);
 }
 
 void CXArrow::RemoveFit()
 {
-    delete fFit;
-    delete fBgdFit;
+    // Clearing the fit unregisters it from its player, which deletes it later (with this arrow)
+    CXFit *fit = fFit;
+    CXBgdFit *bgdfit = fBgdFit;
+    if(fit) fit->Clear();
+    else if(bgdfit) bgdfit->Clear();
 }
 
 Int_t CXArrow::Compare(const TObject *obj) const
@@ -189,13 +197,27 @@ void CXArrow::Paint(Option_t *option)
 void CXArrow::SetMeanFixed(Bool_t on)
 {
     fMeanFixed=on;
-    fFit->Update();
+    if(fFit) fFit->Update();
 }
 
 void CXArrow::SetBindFWHM(Bool_t on) {
     if (fBindFWHM == on) return;
     fBindFWHM = on;
     if(fFit) fFit->BindFWHM(on);
+}
+
+void CXArrowBox::Clean()
+{
+    CXArrow *arrow = fArrow;
+    fArrow = nullptr;
+    if(arrow == nullptr) return;
+
+    // ~CXArrow deletes this box: nothing below may touch 'this'
+    if(arrow->GetFit() || arrow->GetBgdFit()) arrow->RemoveArrow();
+    else {
+        arrow->ClearPad();
+        delete arrow;
+    }
 }
 
 ClassImp(CXArrow);

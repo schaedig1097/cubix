@@ -115,8 +115,8 @@ int get_file_rec(FILE *fd, void *data, int maxbytes, int swap_bytes)
     if (reclen == 0) return 0;
     j1 = reclen;
     if ((swap_bytes == 1) ||
-        (swap_bytes == 0 && reclen >= 65536)) swapb4((char *) &reclen);
-    if (reclen > maxbytes) goto ERR1;
+        (swap_bytes == 0 && (reclen >= 65536 || reclen < 0))) swapb4((char *) &reclen);
+    if (reclen < 0 || reclen > maxbytes) goto ERR1;
     if (fread(data, reclen, 1, fd) != 1 ||
         fread(&j2, 4, 1, fd) != 1) goto ERR2;
     /* if (j1 != j2) goto ERR2; */
@@ -564,6 +564,7 @@ int setext(char *filnam, const char *cext, int filnam_len)
         iext = nc;
     }
     strncpy(&filnam[iext], cext, filnam_len - iext - 1);
+    filnam[filnam_len - 1] = '\0';
     return iext;
 } /* setext */
 
@@ -581,7 +582,8 @@ int inq_file(char *filename, int *reclen)
     *reclen = 0;
     if (stat(filename, &statbuf)) return 0;
 
-    strncpy(jfile, filename, 800);
+    strncpy(jfile, filename, 799);
+    jfile[799] = '\0';
     ext = setext(jfile, "    ", 800);
     if (!strcmp(&jfile[ext], ".mat") ||
             !strcmp(&jfile[ext], ".MAT") ||

@@ -144,8 +144,6 @@ void CXFileList::DoubleClicked(TGListTreeItem *item, Int_t /*a_int*/)
         auto *obj = static_cast<TObject*>(item->GetUserData());
 
         if(obj){
-            obj->IsA()->SetName("");
-
             //            TString filename = fBrowser->FullPathName(item);
             TString filename = item->GetText();
             if(gSystem->IsFileInIncludePath(filename)) {
@@ -185,12 +183,18 @@ void CXFileList::DisplayFile(const TString &fname)
     //Close the last opened file
     if(fCurrentFile){
         fCurrentFile->Close();
+        delete fCurrentFile;
         fCurrentFile = nullptr;
         fFolders.clear();
     }
     if(fname.EndsWith(".root")) {
         // Display content of ROOT file.
         TFile *file = TFile::Open(fname);
+        if(file == nullptr || file->IsZombie()) {
+            gbash_color->ErrorMessage(Form("Cannot open file %s", fname.Data()));
+            delete file;
+            return;
+        }
         fContents->RemoveAll();
         //    fContents->AddFile(gSystem->WorkingDirectory());
         fContents->SetPagePosition(0,0);
@@ -404,8 +408,9 @@ void CXFileList::DisplayASCII(const TString &fname)
             xval.emplace_back(atof(arr->At(0)->GetName()));
         }
         else if(arr->GetEntries()==1) {
-            content.emplace_back(atof(arr->At(1)->GetName()));
+            content.emplace_back(atof(arr->At(0)->GetName()));
         }
+        delete arr;
     }
 
     if(NBins==0) {
@@ -458,11 +463,8 @@ void CXFileList::DisplayList(TList *list)
 
     while ((key=(TObject*)next())) {
 
-        if(Folder->InheritsFrom(TDirectoryFile::Class_Name())){
-            key = dynamic_cast<TDirectoryFile*>(Folder)->Get(key->GetName());
-        }
-
-        TString cname = key->ClassName();
+        // For file keys use the stored class name: reading the object (Get) would leak a copy per key
+        TString cname = key->InheritsFrom(TKey::Class()) ? TString(static_cast<TKey*>(key)->GetClassName()) : TString(key->ClassName());
         TString name = key->GetName();
         auto *entry = new TGLVEntry(fContents,name,cname);
         entry->SetSubnames(key->GetTitle());

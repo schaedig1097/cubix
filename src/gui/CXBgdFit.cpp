@@ -37,6 +37,8 @@
 #include <iomanip>
 #include <sstream>
 
+#include <memory>
+
 #include "TF1.h"
 #include "TH1.h"
 #include "TFitResultPtr.h"
@@ -65,13 +67,10 @@ CXBgdFit::CXBgdFit(TH1 *hist, TVirtualPad *pad, CXHist1DPlayer *player, CXWorksp
 
 CXBgdFit::~CXBgdFit()
 {
-    Clear(fPad);
-
+    // Drawn objects carry kMustCleanup: deleting them also removes them from any pad
     delete fListOfArrows;
 
     delete fBackFunction;
-
-    fPlayer->GetMainWindow()->RefreshPads();
 }
 
 void CXBgdFit::AddArrow(Double_t Energy)
@@ -92,14 +91,11 @@ void CXBgdFit::AddArrow(Double_t Energy)
 
 void CXBgdFit::RemoveArrow(CXArrow *arrow)
 {
-    if(arrow == nullptr) {
-        fListOfArrows->RemoveLast();
-        fPad->GetListOfPrimitives()->RemoveLast();
-    }
-    else {
-        fListOfArrows->Remove(arrow);
-        fPad->GetListOfPrimitives()->Remove(arrow);
-    }
+    if(arrow == nullptr) arrow = dynamic_cast<CXArrow*>(fListOfArrows->Last());
+    if(arrow == nullptr || !fListOfArrows->Remove(arrow)) return;
+
+    // kMustCleanup removes the arrow, its text and its box from the pad
+    delete arrow;
 
     Update();
 }
@@ -107,6 +103,8 @@ void CXBgdFit::RemoveArrow(CXArrow *arrow)
 void CXBgdFit::Update()
 {
     fBackgd.clear();
+
+    if(fPlayer == nullptr) return;
 
     fListOfArrows->Sort();
     TList back,Ener;
@@ -138,23 +136,24 @@ void CXBgdFit::Update()
 
 void CXBgdFit::Clear(TVirtualPad *pad)
 {
-    fPlayer->EndFit();
-
-    if(fPad==nullptr) {
-        gbash_color->WarningMessage("No selected pad, ignored");
-        return;
-    }
     if(pad == nullptr) pad = fPad;
 
-    TList *list = pad->GetListOfPrimitives();
+    if(pad) {
+        TList *list = pad->GetListOfPrimitives();
 
-    list->Remove(fBackFunction);
+        list->Remove(fBackFunction);
 
-    for(int i=0 ; i<fListOfArrows->GetEntries() ; i++)
-        list->Remove(fListOfArrows->At(i));
+        for(int i=0 ; i<fListOfArrows->GetEntries() ; i++) {
+            auto *arr = dynamic_cast<CXArrow*>(fListOfArrows->At(i));
+            if(arr) arr->ClearPad(pad, false);
+        }
+    }
 
-    fPlayer->RemoveBgdFit(this);
-    fPlayer->GetMainWindow()->RefreshPads();
+    // The player resets the current background fit, unregisters this one and deletes it later
+    if(fPlayer) {
+        fPlayer->RemoveBgdFit(this);
+        fPlayer->GetMainWindow()->RefreshPads();
+    }
 }
 
 void CXBgdFit::Fit()
@@ -197,7 +196,10 @@ void CXBgdFit::Fit()
     fBackFunction->SetLineColor(kRed);
 
     // Copy only the ranges contains within the arrows
-    TH1 *HistoToFit = dynamic_cast<TH1*>(fHistogram->Clone());
+    // owns the clone on every return path
+    std::unique_ptr<TH1> HistoToFitOwner(dynamic_cast<TH1*>(fHistogram->Clone()));
+    TH1 *HistoToFit = HistoToFitOwner.get();
+    if(HistoToFit == nullptr) return;
     HistoToFit->Reset();
 
     for(size_t i=0; i<fBackgd.size() ; i+=2) {
@@ -311,7 +313,6 @@ void CXBgdFit::Fit()
 
     fPlayer->GetMainWindow()->RefreshPads();
 
-    delete HistoToFit;
 }
 
 Double_t CXBgdFit::FuncBackground(Double_t*xx,Double_t*pp)

@@ -124,8 +124,8 @@ CXCanvas::CXCanvas()
 //________________________________________________________________
 CXCanvas::~CXCanvas()
 {
-    gCopyObject = nullptr;
-    // Destructor
+    // Destructor. gCopyObject is an independent clone: keep it so it can be pasted in another canvas
+    fShortCuts.Delete();
 
     gClient->Disconnect("ProcessedEvent(Event_t *, Window_t)",this,"EventProcessed(Event_t *, Window_t)");
 }
@@ -308,7 +308,8 @@ void CXCanvas::HandleInput(EEventType event, Int_t px, Int_t py)
         RunAutoExec();
 
         if (fAgeOfEmpireMode && (fSelected->InheritsFrom("TH2"))) {
-            TH2* TheHisto = dynamic_cast<TH2*>(FindHisto()); //fSelected;
+            TH2* TheHisto = dynamic_cast<TH2*>(FindHisto());
+            if (TheHisto == nullptr) TheHisto = dynamic_cast<TH2*>(fSelected); // FindHisto can return a 1D histo of the pad
 
             Double_t size = 0.4 - 0.35 * fVenerMode;
 
@@ -491,7 +492,7 @@ void CXCanvas::HandleInput(EEventType event, Int_t px, Int_t py)
                 oldy = gPad->AbsPixeltoY(gPad->GetCanvas()->GetEventY());
                 xinit = oldx;
                 yinit = oldy;
-                dynamic_cast<TPadPainter*>(gPad->GetPainter())->DrawBox(xinit,yinit,xinit,yinit, TVirtualPadPainter::kHollow);
+                gPad->GetPainter()->DrawBox(xinit,yinit,xinit,yinit, TVirtualPadPainter::kHollow);
 
                 fZoomBox = new TBox(xinit, yinit, xinit, yinit);
                 Int_t ci = TColor::GetColor("#7d7dff");
@@ -515,7 +516,7 @@ void CXCanvas::HandleInput(EEventType event, Int_t px, Int_t py)
                 gPad->GetPainter()->SetFillStyle(kFDotted1);
                 gPad->GetPainter()->SetFillColor(kBlue);
 
-                dynamic_cast<TPadPainter*>(gPad->GetPainter())->DrawBox(xinit,yinit,oldx,oldy, TVirtualPadPainter::kHollow);
+                gPad->GetPainter()->DrawBox(xinit,yinit,oldx,oldy, TVirtualPadPainter::kHollow);
                 oldx = gPad->AbsPixeltoX(gPad->GetCanvas()->GetEventX());
                 oldy = gPad->AbsPixeltoY(gPad->GetCanvas()->GetEventY());
 
@@ -631,10 +632,10 @@ void CXCanvas::HandleInput(EEventType event, Int_t px, Int_t py)
                                     else if (graph) {
                                         graph_test = FindGraph(dynamic_cast<TVirtualPad*>(obj));
                                         if(graph_test) {
-                                            ax = hist_test->GetXaxis();
+                                            ax = graph_test->GetXaxis();
                                             ax->SetRangeUser(xmin, xmax);
 
-                                            ay = FindHisto()->GetYaxis();
+                                            ay = graph_test->GetYaxis();
                                             ay->SetRangeUser(ymin, ymax);
 
                                             dynamic_cast<TVirtualPad*>(obj)->Update();
@@ -678,8 +679,10 @@ void CXCanvas::HandleInput(EEventType event, Int_t px, Int_t py)
             // implement pan & scan
             X0 = px;
             Y0 = py;  // u clikd here
-            theXaxis = dynamic_cast<TH2*>(FindHisto())->GetXaxis();
-            theYaxis = dynamic_cast<TH2*>(FindHisto())->GetYaxis();
+            TH2 *h2 = dynamic_cast<TH2*>(FindHisto());
+            if (h2 == nullptr) h2 = dynamic_cast<TH2*>(fSelected); // FindHisto can return a 1D histo of the pad
+            theXaxis = h2->GetXaxis();
+            theYaxis = h2->GetYaxis();
             NXbins = theXaxis->GetNbins();  // maximum bin number in X
             NYbins = theYaxis->GetNbins();  // maximum bin number in Y
             Xf1 = Xfirst0 = theXaxis->GetFirst(); // initial displayed bin range in X
@@ -1221,7 +1224,7 @@ Bool_t CXCanvas::HandleKey(Int_t px, Int_t py)
                 gPad->Update();
             } else if (CurrentHist1D) {
                 TIter it(CurrentHist1D->GetListOfFunctions());
-                while ((obj = it())) dynamic_cast<TF1*>(obj)->SetNpx(dynamic_cast<TF1*>(obj)->GetNpx() + 50);
+                while ((obj = it())) if (auto *f = dynamic_cast<TF1*>(obj)) f->SetNpx(f->GetNpx() + 50);
                 gPad->Modified();
                 gPad->Update();
             }
@@ -1243,7 +1246,7 @@ Bool_t CXCanvas::HandleKey(Int_t px, Int_t py)
                 Update();
             } else if (CurrentHist1D) {
                 TIter it(CurrentHist1D->GetListOfFunctions());
-                while ((obj = it())) dynamic_cast<TF1*>(obj)->SetNpx(dynamic_cast<TF1*>(obj)->GetNpx() - 50);
+                while ((obj = it())) if (auto *f = dynamic_cast<TF1*>(obj)) f->SetNpx(f->GetNpx() - 50);
                 Modified();
                 Update();
             }
@@ -1270,7 +1273,7 @@ void CXCanvas::CopyObject(TObject *obj)
     if(obj == nullptr) return;
 
     if (gCopyObject) {
-        gCopyObject->Delete();
+        delete gCopyObject;
         gCopyObject = nullptr;
     }
     if (!obj->InheritsFrom(CXCanvas::Class())) {
@@ -1287,11 +1290,16 @@ void CXCanvas::UndrawObject(TObject *obj)
     if (obj->InheritsFrom(TF1::Class())) {
         TH1* hh = nullptr;
         if ((hh = FindHisto())) hh->GetListOfFunctions()->Remove(obj);
-    } else gPad->GetCanvas()->GetListOfPrimitives()->Remove(obj);
+    } else gPad->GetListOfPrimitives()->Remove(obj);
+
+    // objects owned by the pad (kCanDelete) are orphaned once removed: free them (Cut keeps a copy in gCopyObject)
+    // histograms are not deleted: fits (CXFit::fHistogram) and players may still point to them
+    if (obj->TestBit(kCanDelete) && !obj->InheritsFrom(TF1::Class()) && !obj->InheritsFrom(TH1::Class()))
+        delete obj;
 
     bool firsthist=true;
-    for(int i=0 ; i<gPad->GetCanvas()->GetListOfPrimitives()->GetEntries() ; i++){
-        TObject *o = gPad->GetCanvas()->GetListOfPrimitives()->At(i);
+    for(int i=0 ; i<gPad->GetListOfPrimitives()->GetEntries() ; i++){
+        TObject *o = gPad->GetListOfPrimitives()->At(i);
         if(o->InheritsFrom("TH1")){
             TH1 *h = dynamic_cast<TH1*>(o);
             if(((TString)h->GetDrawOption()).Contains("same") && firsthist)
@@ -1321,6 +1329,7 @@ void CXCanvas::Paste()
             if((FindHisto() || FindGraph() )) option += " a";
         }
 
+        gCopyObject->SetBit(kCanDelete); // now owned by the pad
         gCopyObject->Draw(option.Data());
 
         gPad->Modified();
@@ -1476,10 +1485,13 @@ void CXCanvas::ProfileY(TH2* hh)
     TObject* obj = nullptr;
     if ((obj = gROOT->FindObject(Form("%s_pfy", hh->GetName())))) obj->Delete();
     TProfile* pfy = hh->ProfileY("_pfy", 1, -1, "i");
-    TGraphErrors* gr = gHistoManipulator->MakeGraphFrom(pfy);
+    CXHistoManipulator manipulator; // gHistoManipulator is never created
+    TGraphErrors* gr = manipulator.MakeGraphFrom(pfy);
     pfy->Delete();
-    TGraph* gg = gHistoManipulator->PermuteAxis(gr);
+    if (gr == nullptr) return;
+    TGraph* gg = manipulator.PermuteAxis(gr);
     gr->Delete();
+    if (gg == nullptr) return;
     gg->SetName(Form("%s_pfy", hh->GetName()));
     gg->SetLineColor(kBlack);
     gg->Draw("PEZ");
@@ -1505,7 +1517,7 @@ void CXCanvas::SaveCanvasAs()
             {
                 c = GetTCanvas();
                 c->SaveAs(fSavedAs);
-                delete c;
+                ReleaseTCanvas(c);
             }
             else
                 c->SaveAs(fSavedAs);
@@ -1553,7 +1565,7 @@ void CXCanvas::SaveCanvasAs()
     {
         c = GetTCanvas();
         c->SaveAs(fn);
-        delete c;
+        ReleaseTCanvas(c);
     }
     else
         c->SaveAs(fn);
@@ -1579,7 +1591,8 @@ void CXCanvas::SaveHistToGF3(TH1 *_hist, TString _nameout)
     toto = size * sizeof(float);
     fprad = fopen(_nameout.Data(),"w");
     if (fprad == nullptr) {
-        cout << "[RADConverter::Write] Cannot open %s in writing mode" << _nameout.Data() << endl;;
+        cout << "[RADConverter::Write] Cannot open " << _nameout.Data() << " in writing mode" << endl;
+        return;
     }
     float *spectre = new float[nbins_to_copy];
     for ( i = 0; i < tab[0]; i++ )
@@ -1681,7 +1694,9 @@ TCanvas *CXCanvas::GetTCanvas()
     for(int i=0 ; i<fPrimitives->GetEntries() ; i++) {
         if(fPrimitives->At(i)->InheritsFrom("CXGateBox")) {
             auto *b = dynamic_cast<CXGateBox*>(fPrimitives->At(i));
-            c->GetListOfPrimitives()->Add(b->GetBox());
+            TBox *box = b->GetBox();
+            box->SetBit(kCanDelete); // owned by the temporary canvas, see ReleaseTCanvas()
+            c->GetListOfPrimitives()->Add(box);
         }
         else {
             c->GetListOfPrimitives()->Add(fPrimitives->At(i));
@@ -1701,6 +1716,21 @@ TCanvas *CXCanvas::GetTCanvas()
     c->Update();
 
     return c;
+}
+
+void CXCanvas::ReleaseTCanvas(TCanvas *c)
+{
+    if(c == nullptr) return;
+
+    // The temporary canvas borrows this canvas' primitives (sub-pads, frame, title, ...): deleting it with them
+    // would delete every borrowed object carrying kCanDelete. Only delete what GetTCanvas() created.
+    TList own;
+    for(TObject *o : *c->GetListOfPrimitives()) {
+        if(o->TestBit(kCanDelete) && !fPrimitives->FindObject(o)) own.Add(o);
+    }
+    c->GetListOfPrimitives()->Clear("nodelete");
+    own.Delete();
+    delete c;
 }
 
 TH1* CXCanvas::FindHisto(TVirtualPad *pad)
@@ -1775,7 +1805,9 @@ Bool_t CXCanvas::ExpandFunctionRange()
     TObject* obj = nullptr;
     TIter it(hh->GetListOfFunctions());
     while ((obj = it())) {
-        dynamic_cast<TF1*>(obj)->SetRange(hh->GetXaxis()->GetXmin(), hh->GetXaxis()->GetXmax());
+        auto *f = dynamic_cast<TF1*>(obj);
+        if (f == nullptr) continue;
+        f->SetRange(hh->GetXaxis()->GetXmin(), hh->GetXaxis()->GetXmax());
         up = kTRUE;
     }
     return up;
@@ -1804,13 +1836,18 @@ void CXCanvas::ProjectionX(TH2* hh)
     Double_t maxH = px->GetBinContent(px->GetMaximumBin());
 
     TGraph* gg = nullptr;
-    if ((gg = dynamic_cast<TGraph*>(gROOT->FindObject(Form("%s_gjx", hh->GetName()))))) gg->Delete();
+    // the previous overlay is drawn in this pad (gROOT->FindObject does not search pad primitives)
+    if (gPad && (gg = dynamic_cast<TGraph*>(gPad->GetListOfPrimitives()->FindObject(Form("%s_gjx", hh->GetName()))))) delete gg;
+    if (maxH == 0.) maxH = 1.;
 
     gg = new TGraph;
     for (int i = 0; i < px->GetNbinsX(); i++) {
         gg->SetPoint(i, px->GetBinCenter(i), minY + px->GetBinContent(i)*dY / maxH);
     }
 
+    delete px; // temporary projection, not registered anywhere (AddDirectory is off)
+
+    gg->SetBit(kCanDelete); // owned by the pad
     gg->SetName(Form("%s_gjx", hh->GetName()));
     gg->SetTitle(Form("%s_gjx", hh->GetName()));
     gg->SetLineColor(kBlack);
@@ -1841,13 +1878,18 @@ void CXCanvas::ProjectionY(TH2* hh)
     Double_t maxH = py->GetBinContent(py->GetMaximumBin());
 
     TGraph* gg = nullptr;
-    if ((gg = dynamic_cast<TGraph*>(gROOT->FindObject(Form("%s_gjy", hh->GetName()))))) gg->Delete();
+    // the previous overlay is drawn in this pad (gROOT->FindObject does not search pad primitives)
+    if (gPad && (gg = dynamic_cast<TGraph*>(gPad->GetListOfPrimitives()->FindObject(Form("%s_gjy", hh->GetName()))))) delete gg;
+    if (maxH == 0.) maxH = 1.;
 
     gg = new TGraph;
     for (int i = 0; i < py->GetNbinsX(); i++) {
         gg->SetPoint(i, minY + py->GetBinContent(i)*dY / maxH, py->GetBinCenter(i));
     }
 
+    delete py; // temporary projection, not registered anywhere (AddDirectory is off)
+
+    gg->SetBit(kCanDelete); // owned by the pad
     gg->SetName(Form("%s_gjy", hh->GetName()));
     gg->SetTitle(Form("%s_gjy", hh->GetName()));
     gg->SetLineColor(kBlack);

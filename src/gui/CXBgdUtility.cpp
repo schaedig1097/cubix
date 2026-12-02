@@ -301,6 +301,8 @@ void CXBgdUtility::DoSubtract()
         return;
     }
 
+    gPad = fMainWindow->GetSelectedPad(); // GetHisto selects the canvas when no pad was selected
+
     TH1 *bkgrd = dynamic_cast<TH1*>(gPad->GetListOfPrimitives()->FindObject(Form("%s_BG",hist->GetName())));
 
     if(bkgrd == nullptr) {
@@ -402,6 +404,8 @@ void CXBgdUtility::GetParams()
         cout<<"No 1D istogram found, ignored"<<endl;
         return;
     }
+
+    gPad = fMainWindow->GetSelectedPad(); // GetHisto selects the canvas when no pad was selected
 
     TH1 *clone = dynamic_cast<TH1*>(hist->Clone(Form("%s_clone",hist->GetName())));
     for(int i=0 ; i<clone->GetNbinsX() ; i++)
@@ -537,10 +541,10 @@ void CXBgdUtility::Do2DEvaluation(TH1 *hist_in)
     fCurrent2DBackd->Reset();
 
     fCurrent2DSubtract = dynamic_cast<TH2*>(fCurrent2DHist->Clone());
-    fCurrent2DSubtract->SetName(Form("%s_sub",fCurrent2DBackd->GetName()));
+    fCurrent2DSubtract->SetName(Form("%s_sub",fCurrent2DHist->GetName()));
     fCurrent2DSubtract->Reset();
 
-    auto *spectrum = new TSpectrum2;
+    TSpectrum2 spectrum;
 
     Int_t nbinsx, nbinsy;
     nbinsx = fCurrent2DHist->GetNbinsX();
@@ -556,7 +560,7 @@ void CXBgdUtility::Do2DEvaluation(TH1 *hist_in)
        }
     }
 
-    spectrum->Background(source,nbinsx,nbinsy,fNumberIterations2DX,fNumberIterations2DY,fDirection2D,fFilterOrder2D);
+    spectrum.Background(source,nbinsx,nbinsy,fNumberIterations2DX,fNumberIterations2DY,fDirection2D,fFilterOrder2D);
 
     for (int i = 0; i < nbinsx; i++){
        for (int j = 0; j < nbinsy; j++)
@@ -567,6 +571,11 @@ void CXBgdUtility::Do2DEvaluation(TH1 *hist_in)
 
     for (int i=0;i<nbinsx;i++)
        delete[] source[i];
+    delete[] source;
+
+    // the clones are owned by the new tab's pads
+    fCurrent2DSubtract->SetBit(kCanDelete);
+    fCurrent2DBackd->SetBit(kCanDelete);
 
     fMainWindow->NewTab(1,2,"Bckd");
 

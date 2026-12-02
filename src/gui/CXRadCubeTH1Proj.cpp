@@ -31,6 +31,7 @@
  *    knowledge of the CeCILL-B license and that you accept its terms.          *
  ********************************************************************************/
 
+#include <memory>
 #include "CXRadCubeTH1Proj.h"
 
 #include "TH2.h"
@@ -55,6 +56,17 @@
 #include "CXBashColor.h"
 
 using namespace std;
+
+namespace
+{
+TH1D ProjectionXCopy(TH2 *hist)
+{
+    TH1D *proj = hist->ProjectionX("CXRadCubeTH1Proj_tmp");
+    TH1D copy(*proj);
+    delete proj;
+    return copy;
+}
+} // namespace
 
 CXRadCubeTH1Proj::CXRadCubeTH1Proj(CXRadReader *radreader, int _nprojs) : TH1D(*radreader->GetTotalProjection())
 {
@@ -85,6 +97,7 @@ CXRadCubeTH1Proj::CXRadCubeTH1Proj(CXRadReader *radreader, int _nprojs) : TH1D(*
     // Read 2D projection
     Status += fRadReader->Read2DProj(radreader->Get2DProjFileName());
 
+    fStatus = Status;
     if(Status>0){
         gbash_color->WarningMessage("Errors occured in reading the cube, ignored");
     }
@@ -112,7 +125,7 @@ CXRadCubeTH1Proj::CXRadCubeTH1Proj(CXRadReader *radreader, int _nprojs) : TH1D(*
     SetStats();
 }
 
-CXRadCubeTH1Proj::CXRadCubeTH1Proj(TH2 *hist, int _nprojs) : TH1D(*hist->ProjectionX("CXRadCubeTH1Proj_tmp"))
+CXRadCubeTH1Proj::CXRadCubeTH1Proj(TH2 *hist, int _nprojs) : TH1D(ProjectionXCopy(hist))
 {
     SetName(Form("%s_TotProj",hist->GetName()));
     fListOfGates = new TList;
@@ -128,14 +141,19 @@ CXRadCubeTH1Proj::CXRadCubeTH1Proj(TH2 *hist, int _nprojs) : TH1D(*hist->Project
     fRadReader = new CXRadReader;
 
     // Read 2D projection
-    fRadReader->ReadGG(hist);
+    fStatus = fRadReader->ReadGG(hist);
 
     delete fGGHist;
     fGGHist = dynamic_cast<TH2 *>(hist->Clone());
 
     Reset();
-    for(int i=0 ; i<=GetNbinsX() ; i++) {
-        SetBinContent(i,fRadReader->GetTotalProjection()->GetBinContent(i));
+    if(fStatus == 0 && fRadReader->GetTotalProjection()) {
+        for(int i=0 ; i<=GetNbinsX() ; i++) {
+            SetBinContent(i,fRadReader->GetTotalProjection()->GetBinContent(i));
+        }
+    }
+    else {
+        gbash_color->WarningMessage("Errors occured in reading the matrix, ignored");
     }
     GetXaxis()->SetTitle("Energy (keV)");
     GetXaxis()->SetTitleSize(0.05);
@@ -160,7 +178,18 @@ CXRadCubeTH1Proj::CXRadCubeTH1Proj(): TH1D::TH1D()
 
 CXRadCubeTH1Proj::~CXRadCubeTH1Proj()
 {
-    fMainWindow->GetROOTCanvas()->GetClient()->Disconnect("ProcessedEvent(Event_t *, Window_t)", this, "EventProcessed(Event_t*)");
+    // Disconnect the slots made in SetCurrentPad(): the pad and its canvas would otherwise call a deleted object
+    if(fCurrentPad) {
+        TQObject::Disconnect(fCurrentPad, nullptr, this, nullptr);
+        if(fCurrentPad->GetCanvas()) TQObject::Disconnect(fCurrentPad->GetCanvas(), nullptr, this, nullptr);
+    }
+
+    // Drawn objects carry kMustCleanup: deleting them also removes them from their pads
+    for(auto *proj : fProjection) delete proj;
+    delete fListOfGates;
+    delete fGateVirtualBox;
+    delete fGGHist;
+    delete fRadReader;
 }
 
 void CXRadCubeTH1Proj::SetCubePlayer(CXRadCubePlayer *p)
@@ -262,6 +291,8 @@ void CXRadCubeTH1Proj::Project(Bool_t FixRange,Bool_t BGSubtract, Int_t Rebin)
 {
     if(!fprojok) return;
     fprojok = false;
+    // re-enable projections on every return path
+    struct ProjGuard { Bool_t &ok; ~ProjGuard() { ok = true; } } projguard{fprojok};
 
     if( fCurrentProjPad >= fProjPad.size() ) {
         gbash_color->WarningMessage(Form("Trying to access to proj pad number %d while size is %ld",fCurrentProjPad, fProjPad.size() ) );
@@ -301,8 +332,10 @@ void CXRadCubeTH1Proj::Project(Bool_t FixRange,Bool_t BGSubtract, Int_t Rebin)
     gErrorIgnoreLevel = kError; // To avoid warnings
 
     delete fProjection.at(fCurrentProjPad);
-    fProjection.at(fCurrentProjPad) = (TH1*) fRadReader->Project(gates1,gates2,BGSubtract)->Clone();
-    if(fProjection.at(fCurrentProjPad) == nullptr) return;
+    fProjection.at(fCurrentProjPad) = nullptr;
+    TH1 *proj = fRadReader->Project(gates1,gates2,BGSubtract);
+    if(proj == nullptr) return;
+    fProjection.at(fCurrentProjPad) = (TH1*) proj->Clone();
 
     fProjection.at(fCurrentProjPad)->GetXaxis()->SetTitle(GetXaxis()->GetTitle());
     fProjection.at(fCurrentProjPad)->GetXaxis()->SetTitleSize(GetXaxis()->GetTitleSize());
@@ -404,9 +437,9 @@ void CXRadCubeTH1Proj::HandleMovement(Int_t EventType, Int_t EventX, Int_t Event
 {
     if(gROOT->GetSelectedPad()) {
         TString PadName = gROOT->GetSelectedPad()->GetName();
-        TObjArray *arr = PadName.Tokenize("_");
+        std::unique_ptr<TObjArray> arr(PadName.Tokenize("_"));
         int padnum = atoi(arr->Last()->GetName());
-        if(padnum>1) {
+        if(padnum>1 && (size_t)(padnum-2)<fProjPad.size()) {
             fCurrentProjPad = padnum-2;
         }
     }
@@ -492,8 +525,9 @@ void CXRadCubeTH1Proj::HandleMovement(Int_t EventType, Int_t EventX, Int_t Event
         xmin = xinit;
         xmax = xinit;
 
-        ((TPadPainter*)gPad->GetPainter())->DrawBox(xinit,yinit,xinit,yinit, TVirtualPadPainter::kHollow);
+        gPad->GetPainter()->DrawBox(xinit,yinit,xinit,yinit, TVirtualPadPainter::kHollow);
 
+        delete fGateVirtualBox; // left over if the button was released outside the canvas
         fGateVirtualBox = new TBox(xinit, yinit, xinit, yinit);
         Int_t ci;
         if(fAddNewGate2)
@@ -543,7 +577,7 @@ void CXRadCubeTH1Proj::HandleMovement(Int_t EventType, Int_t EventX, Int_t Event
         gPad->GetPainter()->SetFillStyle(kFDotted1);
         gPad->GetPainter()->SetFillColor(kRed);
 
-        ((TPadPainter*)gPad->GetPainter())->DrawBox(xinit,yinit,oldx,oldy, TVirtualPadPainter::kHollow);
+        gPad->GetPainter()->DrawBox(xinit,yinit,oldx,oldy, TVirtualPadPainter::kHollow);
         oldx = gPad->AbsPixeltoX(gPad->GetCanvas()->GetEventX());
         oldy = gPad->AbsPixeltoY(gPad->GetCanvas()->GetEventY());
 

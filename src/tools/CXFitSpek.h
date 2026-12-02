@@ -81,6 +81,8 @@ class CXCFitSpek
 public:
   CXCFitSpek();
   virtual ~CXCFitSpek();
+  CXCFitSpek(const CXCFitSpek&) = delete; // owns raw pointers
+  CXCFitSpek& operator=(const CXCFitSpek&) = delete;
 
 public:
 	void    Reset();
@@ -292,7 +294,7 @@ private:
   int     m_nOffB;
   int     m_nOffN;
 
-  double  m_dChi2;
+  double  m_dChi2 = -1.;
 
   double  m_dBack0;
   double  m_dBack0Err;

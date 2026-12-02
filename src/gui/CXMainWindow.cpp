@@ -45,6 +45,7 @@
 #include "TGTab.h"
 #include "TGStatusBar.h"
 #include "TVirtualPadEditor.h"
+#include "TGedEditor.h"
 #include "TFrame.h"
 #include "KeySymbols.h"
 #include "TClassMenuItem.h"
@@ -546,6 +547,7 @@ void CXMainWindow::HandleMovement(Int_t EventType, Int_t EventX, Int_t EventY, T
         if ((EKeySym)EventY == kKey_r && !fCTRL && selected && (selected->InheritsFrom(CXArrowBox::Class())))
         {
             ((CXArrowBox *)selected)->Clean();
+            selected = nullptr; // deleted together with its arrow
         }
         if ((EKeySym)EventY == kKey_z)
         {
@@ -622,53 +624,59 @@ void CXMainWindow::CloseToolsTab(Int_t tabnr)
 
 void CXMainWindow::CloseTab(TGTab *tab, Int_t tabnr)
 {
-    for (int i = 0; i < fCanvas->GetListOfPrimitives()->GetEntries(); i++)
+    if (tab != fCanvasTab)
+        return;
+
+    if (fListOfCanvases->GetEntries() <= 1)
     {
-        TObject *o = fCanvas->GetListOfPrimitives()->At(i);
-        if (o->InheritsFrom("TH1"))
-            delete o;
+        gbash_color->WarningMessage("The last canvas tab cannot be closed");
+        return;
     }
 
-    TGFrameElement *el = nullptr;
-    if (tab->GetTabContainer(tabnr))
-        el = (TGFrameElement *)tab->GetTabContainer(tabnr)->GetList()->First();
+    auto *canvas = dynamic_cast<CXCanvas *>(fListOfCanvases->At(tabnr));
+    TGCompositeFrame *container = tab->GetTabContainer(tabnr);
+    if (canvas == nullptr || container == nullptr)
+        return;
 
-    if (el && el->fFrame)
+    // Fits keep pointers to the pads of this canvas: remove them while the pads still exist
+    if (fHist1DPlayer)
+        fHist1DPlayer->ClearFitsOfCanvas(canvas);
+
+    // Unregister the canvas before RemoveTab(): it emits Selected(), which runs DoTab()
+    fListOfCanvases->RemoveAt(tabnr);
+    if (fSelectedPad && fSelectedPad->GetCanvas() == canvas)
+        fSelectedPad = nullptr;
+    if (fCanvas == canvas)
+        fCanvas = nullptr;
+    if (auto *ged = dynamic_cast<TGedEditor *>(fEditor))
+        ged->SetCanvas(nullptr);
+
+    tab->RemoveTab(tabnr, kFALSE);
+
+    // Delete the toolbar and the embedded canvas, which deletes the CXCanvas. Drawn objects are deleted only if
+    // they carry kCanDelete: the others (workspace, file reader, ...) belong to someone else.
+    for (TObject *o : *container->GetList())
     {
-        el->fFrame->Disconnect("ProcessedConfigure(Event_t*)");
-        el->fFrame->SetFrameElement(nullptr);
-        if (el->fFrame->InheritsFrom("TGMainFrame"))
-        {
-            Bool_t sleep = (el->fFrame->InheritsFrom("TRootCanvas")) ? kTRUE : kFALSE;
-            ((TGMainFrame *)el->fFrame)->CloseWindow();
-            if (sleep)
-                gSystem->Sleep(150);
-            gSystem->ProcessEvents();
-        }
-        else
-            delete el->fFrame;
-        el->fFrame = nullptr;
-        if (el->fLayout && (el->fLayout != fgDefaultHints) &&
-            (el->fLayout->References() > 0))
-        {
-            el->fLayout->RemoveReference();
-            if (!el->fLayout->References())
-            {
-                delete el->fLayout;
-            }
-        }
-        tab->GetTabContainer(tabnr)->GetList()->Remove(el);
-        delete el;
-        tab->RemoveTab(tabnr);
+        auto *el = (TGFrameElement *)o;
+        if (el->fFrame == fToolBar)
+            fToolBar = nullptr;
+        if (el->fFrame == fRootCanvas)
+            fRootCanvas = nullptr;
     }
+    container->Cleanup();
+    container->DestroyWindow();
+    delete container;
 
-    if (tab == fCanvasTab)
-        fListOfCanvases->RemoveAt(tabnr);
+    if (fCanvas == nullptr)
+        DoTab(fCanvasTab->GetCurrent());
 }
 
 void CXMainWindow::DoTab(Int_t tabnr)
 {
-    fCanvas = (CXCanvas *)fListOfCanvases->At(tabnr);
+    auto *canvas = dynamic_cast<CXCanvas *>(fListOfCanvases->At(tabnr));
+    if (canvas == nullptr)
+        return; // tab being closed, or out of sync with the list of canvases
+    fCanvas = canvas;
     fSelectedPad = fCanvas->cd();
     if (fCanvas->GetUniqueID() == 666)
         fSelectedPad = fCanvas->cd(1);
@@ -678,11 +686,12 @@ void CXMainWindow::DoTab(Int_t tabnr)
     //------- Editor -----------
     if (fEditorTab != nullptr)
     {
-        delete fEditor;
-        fEditorTab->SetEditable();
-        fEditor = TVirtualPadEditor::LoadEditor();
-        fEditor->SetGlobal(kFALSE);
-        fEditorTab->SetEditable(kFALSE);
+        // Re-target the editor: deleting it would leave a dangling frame element in fEditorTab
+        if (auto *ged = dynamic_cast<TGedEditor *>(fEditor))
+        {
+            ged->SetCanvas(fCanvas);
+            ged->SetModel(fSelectedPad, fSelectedPad, kButton1Down, kTRUE);
+        }
     }
 
     TString name = fCanvasTab->GetTabTab(tabnr)->GetText()->Data();
@@ -1117,6 +1126,9 @@ void CXMainWindow::CloseWindow()
 
     cout << " Bye Bye Cubix!" << endl;
     fstop_db_loading = true;
+    // let the loading thread return before the application (and gmanager) is torn down
+    if (loadingFuture.valid())
+        loadingFuture.wait();
 
     // UnmapWindow();
     // DeleteWindow();//  launch a delete but after a short time like a thread.
@@ -1126,16 +1138,93 @@ void CXMainWindow::CloseWindow()
     gApplication->Terminate(false);
 }
 
+namespace
+{
+// Pointer comparison only: 'pad' may already be deleted
+bool ContainsPad(TVirtualPad *parent, TVirtualPad *pad)
+{
+    if (parent == nullptr)
+        return false;
+    if (parent == pad)
+        return true;
+    for (TObject *o : *parent->GetListOfPrimitives())
+    {
+        if (o->InheritsFrom(TVirtualPad::Class()) && ContainsPad(static_cast<TVirtualPad *>(o), pad))
+            return true;
+    }
+    return false;
+}
+
+TVirtualPad *FindPadShowing(TVirtualPad *parent, TObject *obj)
+{
+    if (parent == nullptr)
+        return nullptr;
+    if (parent->GetListOfPrimitives()->FindObject(obj))
+        return parent;
+    for (TObject *o : *parent->GetListOfPrimitives())
+    {
+        if (o->InheritsFrom(TVirtualPad::Class()))
+            if (TVirtualPad *pad = FindPadShowing(static_cast<TVirtualPad *>(o), obj))
+                return pad;
+    }
+    return nullptr;
+}
+} // namespace
+
+TVirtualPad *CXMainWindow::GetSelectedPad()
+{
+    if (fSelectedPad == nullptr)
+        return nullptr;
+    for (TObject *c : *fListOfCanvases)
+        if (ContainsPad(static_cast<TVirtualPad *>(static_cast<CXCanvas *>(c)), fSelectedPad))
+            return fSelectedPad;
+    fSelectedPad = nullptr; // the pad was deleted (canvas cleared or closed)
+    return nullptr;
+}
+
+Bool_t CXMainWindow::IsDrawn(TObject *obj)
+{
+    if (obj == nullptr)
+        return kFALSE;
+    for (TObject *c : *gROOT->GetListOfCanvases())
+        if (FindPadShowing(static_cast<TVirtualPad *>(static_cast<TCanvas *>(c)), obj))
+            return kTRUE;
+    return kFALSE;
+}
+
+Bool_t CXMainWindow::SelectHistoPad(TH1 *hist)
+{
+    if (hist == nullptr || fCanvas == nullptr)
+        return kFALSE;
+
+    if (TVirtualPad *pad = FindPadShowing(fCanvas, hist))
+    {
+        fSelectedPad = pad;
+        fCanvas->SetSelectedPad((TPad *)pad);
+        pad->cd();
+        return kTRUE;
+    }
+
+    // Draw it in the selected pad only: drawing in the canvas would delete all its sub-pads
+    TVirtualPad *pad = GetSelectedPad();
+    if (pad == nullptr)
+        pad = fCanvas->cd();
+    pad->cd();
+    hist->Draw("hist");
+    fSelectedPad = pad;
+    RefreshPads();
+    return kTRUE;
+}
+
 TH1 *CXMainWindow::GetHisto(TVirtualPad *pad, bool GetFirst)
 {
     TH1 *hist = nullptr;
-    if (pad == nullptr && fSelectedPad == nullptr)
-    {
-        fCanvas->cd();
+    if (pad == nullptr && GetSelectedPad() == nullptr && fCanvas)
         fSelectedPad = fCanvas->cd();
-    }
     if (pad == nullptr)
         pad = fSelectedPad;
+    if (pad == nullptr)
+        return nullptr;
 
     TObjOptLink *lnk = nullptr;
     TObject *obj = nullptr;
@@ -1162,13 +1251,12 @@ TGraph *CXMainWindow::GetGraph(TVirtualPad *pad, bool GetFirst)
 {
     TGraph *graph = nullptr;
 
-    if (pad == nullptr && fSelectedPad == nullptr)
-    {
-        fCanvas->cd();
+    if (pad == nullptr && GetSelectedPad() == nullptr && fCanvas)
         fSelectedPad = fCanvas->cd();
-    }
     if (pad == nullptr)
         pad = fSelectedPad;
+    if (pad == nullptr)
+        return nullptr;
 
     TObjOptLink *lnk = nullptr;
     TObject *obj = nullptr;
@@ -1461,11 +1549,18 @@ void CXMainWindow::Rebin1D(Int_t RebinX, TObject *c)
 void CXMainWindow::Rebin2D(Int_t RebinX, Int_t RebinY, TObject *c)
 {
     TH2 *hist = dynamic_cast<TH2 *>(c);
+    if (hist == nullptr)
+        return;
     TString DrawOpt = hist->GetDrawOption();
     if (DrawOpt == "")
         DrawOpt = "col";
-    hist = hist->Rebin2D(RebinX, RebinY, hist->GetName());
-    hist->Draw(DrawOpt);
+    // Rebin2D with a name returns a new clone: the pad owns it, and drawing it clears the pad,
+    // which frees the previous histogram if the pad owned that one too (kCanDelete)
+    TH2 *rebinned = dynamic_cast<TH2 *>(hist->Rebin2D(RebinX, RebinY, hist->GetName()));
+    if (rebinned == nullptr)
+        return;
+    rebinned->SetBit(kCanDelete);
+    rebinned->Draw(DrawOpt);
     RefreshPads();
 }
 
@@ -1574,12 +1669,8 @@ void CXMainWindow::PopUpShowBackground(TObject *c)
 {
     auto *hist = dynamic_cast<TH1 *>(c);
 
-    if (GetHisto()->GetName() != hist->GetName())
-    {
-        fCanvas->cd();
-        hist->Draw("hist");
-        RefreshPads();
-    }
+    if (!SelectHistoPad(hist))
+        return;
     if (IsBkdUtilityEnabled == false)
         ToggleTab(IsBkdUtilityEnabled, fBkdToolTab, fBkdSubtract->GetName());
 
@@ -1620,12 +1711,8 @@ void CXMainWindow::PopUpFindPeaks(TObject *c)
 {
     auto *hist = dynamic_cast<TH1 *>(c);
 
-    if (GetHisto()->GetName() != hist->GetName())
-    {
-        fCanvas->cd();
-        hist->Draw("hist");
-        RefreshPads();
-    }
+    if (!SelectHistoPad(hist))
+        return;
     if (IsHist1DPlayerEnabled == false)
         ToggleTab(IsHist1DPlayerEnabled, fHist1DPlayerTab, fHist1DPlayer->GetName());
 
@@ -1638,12 +1725,8 @@ void CXMainWindow::PopUpFitPeaks(TObject *c)
 {
     auto *hist = dynamic_cast<TH1 *>(c);
 
-    if (GetHisto()->GetName() != hist->GetName())
-    {
-        fCanvas->cd();
-        hist->Draw("hist");
-        RefreshPads();
-    }
+    if (!SelectHistoPad(hist))
+        return;
     if (IsHist1DPlayerEnabled == false)
         ToggleTab(IsHist1DPlayerEnabled, fHist1DPlayerTab, fHist1DPlayer->GetName());
 
@@ -1928,7 +2011,7 @@ void CXMainWindow::load_tkn_db()
         {
             if (fstop_db_loading)
                 return;
-            while (fdb_loading_paused)
+            while (fdb_loading_paused && !fstop_db_loading)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 continue;

@@ -94,6 +94,8 @@ private:
 public:
     CXRadReader();
     ~CXRadReader();
+    CXRadReader(const CXRadReader&) = delete; // owns raw pointers
+    CXRadReader& operator=(const CXRadReader&) = delete;
 
     TString GetName(){return fName;}
 
@@ -158,8 +160,15 @@ private:
 #define LUMC3D(x,y,z) lumx3d[x] + lumy3d[y] + lumz3d[z]
 
     /* stuff added for linear combinations of cubes: */
-    CubeData3D gd3dn[6], *gd3d = &gd3dn[0];
-    int recloaded;
+    CubeData3D gd3dn[6]{}, *gd3d = &gd3dn[0];
+    int recloaded = 0;
+
+    /* getmc3d() record cache: per reader, two readers must not share it */
+    Record3D fMcRec{};
+    int fMcRecNum = 0;            /* number of any currently loaded record */
+    int fMcOldNum = 0;            /* number of last minicube decompressed, if any */
+    int fMcSrNum = 0;
+    unsigned char *fMcPtr = nullptr;
 
 public:
 

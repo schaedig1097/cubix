@@ -435,10 +435,19 @@ CXHist1DPlayer::CXHist1DPlayer(const TGCompositeFrame* MotherFrame, UInt_t w, UI
 
     fListOfBgdFitObjects = new TList;
     fListOfBgdFitObjects->SetOwner();
+
+    fTrash = new TList;
+    fTrash->SetOwner();
 }
 
 CXHist1DPlayer::~CXHist1DPlayer()
 {
+    EmptyTrash();
+}
+
+void CXHist1DPlayer::EmptyTrash()
+{
+    if (fTrash) fTrash->Delete();
 }
 
 void CXHist1DPlayer::SetMainWindow(CXMainWindow* w)
@@ -460,7 +469,10 @@ void CXHist1DPlayer::PeakSearchClear()
         TObject* o = pad->GetListOfPrimitives()->At(i);
         if (o->InheritsFrom(CXArrow::Class()))
         {
-            ((CXArrow*)o)->ClearPad(pad, false);
+            auto* arr = (CXArrow*)o;
+            arr->ClearPad(pad, false);
+            // peak-search arrows are owned by nobody else; fit arrows are owned by their fit
+            if (arr->GetFit() == nullptr && arr->GetBgdFit() == nullptr) delete arr;
             i--;
         }
     }
@@ -481,6 +493,8 @@ void CXHist1DPlayer::PeakSearch()
         cout << "No 1D histogram found, ignored" << endl;
         return;
     }
+
+    gPad = fMainWindow->GetSelectedPad(); // GetHisto selects the canvas when no pad was selected
 
     TSpectrum* tspec = new TSpectrum;
     tspec->Search(fCurrentHist, fSigmaSPEntry->GetNumber(), "goff", fThresholdSPEntry->GetNumber());
@@ -585,10 +599,25 @@ void CXHist1DPlayer::LastFit()
 }
 
 void CXHist1DPlayer::RemoveFit(CXFit* fit)
-{ fListOfFitObjects->Remove(fit); }
+{
+    if (fit == fCurrentFit)
+    {
+        fCurrentFit = nullptr;
+        DoNewFit    = false;
+    }
+    // Deferred delete: the fit (or one of its arrows) may still be on the call stack
+    if (fListOfFitObjects->Remove(fit)) fTrash->Add(fit);
+}
 
 void CXHist1DPlayer::RemoveBgdFit(CXBgdFit* fit)
-{ fListOfBgdFitObjects->Remove(fit); }
+{
+    if (fit == fCurrentBgdFit)
+    {
+        fCurrentBgdFit = nullptr;
+        DoNewBgdFit    = false;
+    }
+    if (fListOfBgdFitObjects->Remove(fit)) fTrash->Add(fit);
+}
 
 void CXHist1DPlayer::HandleMouse(Int_t EventType, Int_t EventX, Int_t EventY, TObject* selected)
 {
@@ -641,6 +670,8 @@ void CXHist1DPlayer::HandleMouse(Int_t EventType, Int_t EventX, Int_t EventY, TO
             fCurrentBgdFit = nullptr;
         }
     }
+
+    EmptyTrash();
 }
 
 void CXHist1DPlayer::ClearFits()
@@ -660,8 +691,8 @@ void CXHist1DPlayer::ClearFits()
         CXFit* fit = (CXFit*)fListOfFitObjects->At(i);
         if (pad == fit->GetPad())
         {
-            fit->Clear(pad);
-            fListOfFitObjects->Remove(fit);
+            fit->Clear(pad); // unregisters the fit (moved to the trash)
+            if (fListOfFitObjects->Remove(fit)) fTrash->Add(fit);
             i--;
         }
     }
@@ -671,7 +702,7 @@ void CXHist1DPlayer::ClearFits()
         if (pad == fit->GetPad())
         {
             fit->Clear(pad);
-            fListOfBgdFitObjects->Remove(fit);
+            if (fListOfBgdFitObjects->Remove(fit)) fTrash->Add(fit);
             i--;
         }
     }
@@ -682,6 +713,33 @@ void CXHist1DPlayer::ClearFits()
     fCurrentBgdFit = nullptr;
 
     fMainWindow->RefreshPads();
+}
+
+void CXHist1DPlayer::ClearFitsOfCanvas(TCanvas* canvas)
+{
+    if (canvas == nullptr) return;
+
+    for (int i = 0; i < fListOfFitObjects->GetEntries(); i++)
+    {
+        auto* fit = (CXFit*)fListOfFitObjects->At(i);
+        if (fit->GetPad() && fit->GetPad()->GetCanvas() == canvas)
+        {
+            fit->Clear();
+            if (fListOfFitObjects->Remove(fit)) fTrash->Add(fit);
+            i--;
+        }
+    }
+    for (int i = 0; i < fListOfBgdFitObjects->GetEntries(); i++)
+    {
+        auto* fit = (CXBgdFit*)fListOfBgdFitObjects->At(i);
+        if (fit->GetPad() && fit->GetPad()->GetCanvas() == canvas)
+        {
+            fit->Clear();
+            if (fListOfBgdFitObjects->Remove(fit)) fTrash->Add(fit);
+            i--;
+        }
+    }
+    EmptyTrash();
 }
 
 void CXHist1DPlayer::DoFit()
@@ -864,17 +922,18 @@ void CXHist1DPlayer::HandleMyButton()
 void CXHist1DPlayer::PrintInListBox(TString mess, Int_t Type)
 {
     // #if (OS_TYPE == OS_LINUX)
-    const TGFont* ufont; // will reflect user font changes
-    ufont = gClient->GetFont("-*-courier-medium-r-*-*-12-*-*-*-*-*-iso8859-1");
-    // ufont = gClient->GetFont("-adobe-times-medium-r-*-*-12-*-*-*-*-*-iso8859-1");
-    if (!ufont) ufont = fClient->GetResourcePool()->GetDefaultFont();
-
-    TGGC*      uGC; // will reflect user GC changes
-    // graphics context changes
-    GCValues_t val;
-    val.fMask = kGCFont;
-    val.fFont = ufont->GetFontHandle();
-    uGC       = gClient->GetGC(&val, kTRUE);
+    // font and GC are created once: GetGC(..,kTRUE) allocates a new X GC on every call
+    static const TGFont *ufont = nullptr;
+    static TGGC *uGC = nullptr;
+    if (uGC == nullptr) {
+        ufont = gClient->GetFont("-*-courier-medium-r-*-*-12-*-*-*-*-*-iso8859-1");
+        if (!ufont)
+            ufont = gClient->GetResourcePool()->GetDefaultFont();
+        GCValues_t val;
+        val.fMask = kGCFont;
+        val.fFont = ufont->GetFontHandle();
+        uGC = gClient->GetGC(&val, kTRUE);
+    }
 
     TGTextLBEntry* entry =
         new TGTextLBEntry(fFitResultsBox->GetContainer(), new TGString(mess), fFitResultsBox->GetNumberOfEntries() + 1,

@@ -31,6 +31,7 @@
  *    knowledge of the CeCILL-B license and that you accept its terms.          *
  ********************************************************************************/
 
+#include "TTimer.h"
 #include "CXAngCorrPlayer.h"
 #include "cubix_config.h"
 
@@ -353,8 +354,20 @@ void CXAngCorrPlayer::GetCurrentInstance()
 {
     if(fMainWindow == nullptr) return;
 
-    fTheoreticalDistribution = nullptr;
+    // Every cached element belongs to one angular correlation canvas: forget them all before looking at the
+    // current one, otherwise they would point into another (possibly closed) canvas
     for(int i=0 ; i<4 ; i++) fAngCorrPads[i] = nullptr;
+    fTheoreticalDistribution = nullptr;
+    fTheoreticalDistributionOnExp = nullptr;
+    fAngularDistributionGraph = nullptr;
+    fAngularDistributionFunction = nullptr;
+    fAngularDistributionFunction_err = nullptr;
+    fA2A4MixingGraph = nullptr;
+    fA2A4MixingTheoMarker = nullptr;
+    fA2A4ExpMarker = nullptr;
+    fChi2Func = nullptr;
+    fChi2Func2D = nullptr;
+    fChi2Func2D_errband = nullptr;
 
     if(!fMainWindow->GetCanvas() || !((TString)fMainWindow->GetCanvas()->GetName()).BeginsWith("AngCorr")) {
         // gbash_color->ErrorMessage("Current Canvas is not a angular correlation canvas, ignored");
@@ -371,6 +384,7 @@ void CXAngCorrPlayer::GetCurrentInstance()
     fTheoreticalDistribution = GetElement<TF1>(fAngCorrPads[0]);
 
     fA2A4MixingGraph = GetElement<TGraph>(fAngCorrPads[1],"A2A4MixingGraph");
+    fA2A4MixingTheoMarker = GetElement<TGraph>(fAngCorrPads[1],"A2A4MixingTheoMarker");
 
     fA2A4ExpMarker = GetElement<TGraphAsymmErrors>(fAngCorrPads[1],"A2A4ExpMarker");
 
@@ -488,7 +502,7 @@ void CXAngCorrPlayer::FitCorrectionFactors()
         (TVirtualFitter::GetFitter())->GetConfidenceIntervals(fAngularDistributionFunction_err);
         fAngularDistributionFunction_err->SetLineWidth(0);
         fAngularDistributionFunction_err->SetFillColor(kBlue);
-        if(gPad->GetCanvas()->SupportAlpha()) {
+        if(gPad && gPad->GetCanvas() && gPad->GetCanvas()->SupportAlpha()) {
             fAngularDistributionFunction_err->SetFillColorAlpha(kBlue,0.1);
             fAngularDistributionFunction_err->SetFillStyle(1001);
         }
@@ -606,7 +620,7 @@ void CXAngCorrPlayer::FitDistribution()
         (TVirtualFitter::GetFitter())->GetConfidenceIntervals(fAngularDistributionFunction_err);
         fAngularDistributionFunction_err->SetLineWidth(0);
         fAngularDistributionFunction_err->SetFillColor(kBlue);
-        if(gPad->GetCanvas()->SupportAlpha()) {
+        if(gPad && gPad->GetCanvas() && gPad->GetCanvas()->SupportAlpha()) {
             fAngularDistributionFunction_err->SetFillColorAlpha(kBlue,0.1);
             fAngularDistributionFunction_err->SetFillStyle(1001);
         }
@@ -640,6 +654,11 @@ void CXAngCorrPlayer::FitMixing()
     UpdateData();
 
     GetCurrentInstance();
+
+    if(fAngCorrPads[1] == nullptr || fAngCorrPads[3] == nullptr) {
+        gbash_color->WarningMessage("Current canvas is not an angular correlation canvas, ignored");
+        return;
+    }
 
     bool DoMix12 = fFixMixing[0]->GetState()==kButtonUp;
     bool DoMix23 = fFixMixing[1]->GetState()==kButtonUp;
@@ -748,6 +767,8 @@ void CXAngCorrPlayer::FitMixing1D()
         nmin++;
 
         TLine *l = new TLine(min,y1,min,y2);
+
+        l->SetBit(kCanDelete); // owned by the pad
         l->SetLineColor(col);
         l->SetLineStyle(kDashed);
         l->Draw();
@@ -756,6 +777,7 @@ void CXAngCorrPlayer::FitMixing1D()
         TString ModeStr="12";
         if(mode==1) ModeStr="23";
         TLatex *text = new TLatex(min-0.005*(gPad->GetFrame()->GetX2()-gPad->GetFrame()->GetX1()),y2,Form("#delta_{%s} = %.3g, #Chi^{2} = %.3g ",ModeStr.Data(),tan(min*TMath::DegToRad()),fChi2Func->Eval(min)));
+        text->SetBit(kCanDelete); // owned by the pad
         text->SetTextColor(col);
         text->SetTextSize(0.06);
         text->SetTextFont(132);
@@ -778,6 +800,9 @@ void CXAngCorrPlayer::FitMixing1D()
 
 
         TGraph *gr = new TGraph;
+
+
+        gr->SetBit(kCanDelete); // owned by the pad
         gr->SetName(Form("A2A4BestChi2Marker_%d",col));
         gr->SetMarkerStyle(20);
         gr->SetMarkerColor(col);
@@ -971,6 +996,8 @@ void CXAngCorrPlayer::FitMixing2D()
     fChi2Func2D_errband->SetBit(TObject::kCannotPick);
 
     TGraph *gr = new TGraph;
+
+    gr->SetBit(kCanDelete); // owned by the pad
     gr->SetMarkerStyle(20);
     gr->SetMarkerColor(kMagenta);
     gr->SetPoint(gr->GetN(),atandelta1min,atandelta2min);
@@ -978,6 +1005,8 @@ void CXAngCorrPlayer::FitMixing2D()
     gr->SetBit(TObject::kCannotPick);
 
     TLatex *text = new TLatex(atandelta1min,atandelta2min-5,Form("#delta_{1}=%.3g, #delta_{2}=%.3g, #Chi^{2}=%.1f ",delta1min,delta2min,Chi2min));
+
+    text->SetBit(kCanDelete); // owned by the pad
     text->SetTextColor(kMagenta);
     text->SetTextSize(0.05);
     text->SetTextFont(132);
@@ -999,6 +1028,8 @@ void CXAngCorrPlayer::FitMixing2D()
     if(Akks.size()>=2) _A4 = Akks.at(1);
 
     gr = new TGraph;
+
+    gr->SetBit(kCanDelete); // owned by the pad
     gr->SetName("A2A4BestChi2Marker");
     gr->SetMarkerStyle(20);
     gr->SetMarkerColor(kMagenta);
@@ -1029,15 +1060,16 @@ void CXAngCorrPlayer::UpdateData()
     GetCurrentInstance();
 
     delete fA2A4ExpMarker;
+    fA2A4ExpMarker = nullptr;
     if(ExpA2==0. && ExpA4==0. && ExpA2errlow==0. && ExpA2errhigh==0. && ExpA4errlow==0. && ExpA4errhigh==0. ) return;
-    if(!fA2A4MixingGraph) return;
+    if(!fA2A4MixingGraph || fA2A4MixingGraph->GetN() == 0 || fAngCorrPads[1] == nullptr) return;
 
     fA2A4ExpMarker = new TGraphAsymmErrors;
     fA2A4ExpMarker->SetName("A2A4ExpMarker");
     fA2A4ExpMarker->SetMarkerStyle(20);
     fA2A4ExpMarker->SetMarkerColor(kRed);
     fA2A4ExpMarker->SetFillColor(kRed);
-    if(gPad->GetCanvas()->SupportAlpha()) {
+    if(gPad && gPad->GetCanvas() && gPad->GetCanvas()->SupportAlpha()) {
         fA2A4ExpMarker->SetFillColorAlpha(kRed,0.3);
         fA2A4ExpMarker->SetFillStyle(1001);
     }
@@ -1065,8 +1097,10 @@ void CXAngCorrPlayer::UpdateData()
     double deltaY = (maxy-miny)*0.1;
 
     TH1 *frame = GetElement<TH1>(fAngCorrPads[1],"hframe");
-    frame->GetYaxis()->SetRangeUser(miny-deltaY,maxy+deltaY);
-    frame->GetXaxis()->SetRangeUser(minx-deltaX,maxx+deltaX);
+    if(frame) {
+        frame->GetYaxis()->SetRangeUser(miny-deltaY,maxy+deltaY);
+        frame->GetXaxis()->SetRangeUser(minx-deltaX,maxx+deltaX);
+    }
 
     fAngCorrPads[1]->cd();
     fA2A4ExpMarker->Draw("2");
@@ -1311,7 +1345,13 @@ double CXAngCorrPlayer::EvalChi2Deriv2(double *x,double */*parameters*/)
 
 void CXAngCorrPlayer::PlotMixingEvaluation()
 {
-    StopMixingEvaluation();
+    // Re-entered from gSystem->ProcessEvents() while a scan is running: stop the running scan
+    // and restart once it has returned (a nested run would let the outer loop keep filling the new graph)
+    if(fMixingEvalInProcess) {
+        StopMixingEvaluation();
+        TTimer::SingleShot(50, "CXAngCorrPlayer", this, "PlotMixingEvaluation()");
+        return;
+    }
 
     fMixingEvalInProcess = true;
     fStopMixingEval = false;
@@ -1339,7 +1379,7 @@ void CXAngCorrPlayer::PlotMixingEvaluation()
         fA2A4MixingGraph->SetMarkerStyle(1);
         fA2A4MixingGraph->SetLineStyle(kDotted);
         fA2A4MixingGraph->SetLineWidth(1);
-        if(gPad->GetCanvas()->SupportAlpha()) {
+        if(gPad && gPad->GetCanvas() && gPad->GetCanvas()->SupportAlpha()) {
             fA2A4MixingGraph->SetMarkerColorAlpha(kBlack,0.3);
         }
         else {
@@ -1408,6 +1448,11 @@ void CXAngCorrPlayer::PlotMixingEvaluation()
         }
         atandelta2 += deltapatandelta;
         i++;
+    }
+
+    if(fA2A4MixingGraph->GetN() == 0) {
+        fMixingEvalInProcess = false;
+        return;
     }
 
     double minx,maxx,miny,maxy;
@@ -1501,7 +1546,7 @@ void CXAngCorrPlayer::PlotTheoryOnDist()
 {
     GetCurrentInstance();
 
-    if(!fAngularDistributionFunction) return;
+    if(!fAngularDistributionFunction || fAngCorrPads[2] == nullptr) return;
 
     int TwoJ1 = fNESpins[0]->GetIntNumber();
     int TwoJ2 = fNESpins[1]->GetIntNumber();

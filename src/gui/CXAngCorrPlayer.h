@@ -68,25 +68,25 @@ private:
 
     CXMainWindow *fMainWindow = nullptr;
 
-    TGNumberEntry *fNESpins[3];
-    TGNumberEntry *fNEMixing[2];
-    TGHSlider *fSlider[2];
+    TGNumberEntry *fNESpins[3] = {};
+    TGNumberEntry *fNEMixing[2] = {};
+    TGHSlider *fSlider[2] = {};
 
-    TGRadioButton *fAnglesButtons[2];
+    TGRadioButton *fAnglesButtons[2] = {};
 
     TGLabel* fAksLabel = nullptr;
 
-    TGCheckButton *fFixMixing[2];
+    TGCheckButton *fFixMixing[2] = {};
     TGNumberEntry *fNEMixingPoints = nullptr;
     TGHProgressBar *fProgressBar = nullptr;
     bool fMixingEvalInProcess = false;
     bool fStopMixingEval = false;
 
 
-    TGNumberEntry *fExpAks[2][3];
-    TGNumberEntry *fExpQks[2][3];
+    TGNumberEntry *fExpAks[2][3] = {};
+    TGNumberEntry *fExpQks[2][3] = {};
 
-    TGCheckButton *fFixQi[2];
+    TGCheckButton *fFixQi[2] = {};
 
     TGLabel* fMixingLabel = nullptr;
 

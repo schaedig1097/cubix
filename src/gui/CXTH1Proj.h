@@ -78,9 +78,9 @@ private:
 
     Int_t fProjectionAxis = 0;
 
-    EKeySym fLastSym;
+    EKeySym fLastSym = kKey_Unknown;
 
-    int fNProjs;
+    int fNProjs = 0;
     int fCurrentProjPad = 0;
 
     vector<TH1 *> fProjection;

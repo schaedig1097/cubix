@@ -31,6 +31,8 @@
  *    knowledge of the CeCILL-B license and that you accept its terms.          *
  ********************************************************************************/
 
+#include <algorithm>
+#include <memory>
 #include "CXGammaSearch.h"
 #include "cubix_config.h"
 
@@ -184,8 +186,22 @@ CXGammaSearch::~CXGammaSearch()
     CloseWindow();
 }
 
+void CXGammaSearch::CloseWindow()
+{
+    // the search loops process GUI events: deleting the window then would free it under the running search
+    if(fSearchRunning) {
+        fCloseRequested = true;
+        return;
+    }
+    TGMainFrame::CloseWindow();
+}
+
 void CXGammaSearch::SetCalMode()
 {
+    if(fSearchRunning) return;
+    fSearchRunning = true;
+    fStartButton->SetEnabled(kFALSE);
+
     if(!fMainWindow->is_db_loaded()) {
         fMainWindow->pause_db_loading(true);
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -215,6 +231,10 @@ void CXGammaSearch::SetCalMode()
     }
 
     if(!fMainWindow->is_db_loaded()) fMainWindow->pause_db_loading(false);
+
+    fSearchRunning = false;
+    fStartButton->SetEnabled(kTRUE);
+    if(fCloseRequested) CloseWindow();
 }
 
 void CXGammaSearch::FindGammaRays(Bool_t Bash)
@@ -447,7 +467,7 @@ void CXGammaSearch::FindInDoubleCoincidence(Bool_t Bash)
     if(!Bash) {
         for(Int_t j=(Int_t)Tab_P.size()-1 ; j>=0 ; j--) {
             TString Name = Nuclei_ID.at(Index_Sorted[j]);
-            TObjArray *arr = Name.Tokenize("#");
+            std::unique_ptr<TObjArray> arr(Name.Tokenize("#"));
             TString NucName = Form("%s : Energy Diff = %1.3f",arr->First()->GetName(),DeltaE[Index_Sorted[j]]);
             TString Transition1 = arr->At(1)->GetName();
             TString Transition2 = arr->At(2)->GetName();
@@ -556,24 +576,11 @@ void CXGammaSearch::FindInTripleCoincidence()
                         Tab_P.push_back(Prob);
                         Index_Nuclei.push_back(Count);
 
-                        if(EI[j]>EI[m] && EI[j]>EI[k]) {
-                            if(EI[m]>EI[k])
-                                DeltaE.push_back(EF[j]-EI[m] + EF[m]-EI[k]);
-                            else
-                                DeltaE.push_back(EF[j]-EI[k] + EF[k]-EI[m]);
-                        }
-                        else if(EI[m]>EI[j] && EI[m]>EI[k]) {
-                            if(EI[j]>EI[k])
-                                DeltaE.push_back(EF[m]-EI[j] + EF[j]-EI[k]);
-                            else
-                                DeltaE.push_back(EF[m]-EI[k] + EF[k]-EI[j]);
-                        }
-                        else if(EI[k]>EI[j] && EI[k]>EI[m]) {
-                            if(EI[j]>EI[m])
-                                DeltaE.push_back(EF[k]-EI[j] + EF[j]-EI[m]);
-                            else
-                                DeltaE.push_back(EF[k]-EI[m] + EF[m]-EI[j]);
-                        }
+                        // order the three transitions by initial level (highest first): ties are handled too,
+                        // so that DeltaE always stays aligned with Tab_P
+                        int ord[3] = {j, m, k};
+                        std::sort(ord, ord+3, [&](int a, int b) { return EI[a] > EI[b]; });
+                        DeltaE.push_back(EF[ord[0]]-EI[ord[1]] + EF[ord[1]]-EI[ord[2]]);
 
                         TString Name_Output = Form("%s# --> %s# --> %s# --> %s, Prob = %1.3f", Nuc.get_symbol().data(),TransitionName[j].Data(),TransitionName[m].Data(),TransitionName[k].Data(),Prob);
 
@@ -597,7 +604,7 @@ void CXGammaSearch::FindInTripleCoincidence()
 
     for(Int_t j=(Int_t)Tab_P.size()-1 ; j>=0 ; j--) {
         TString Name = Nuclei_ID.at(Index_Sorted[j]);
-        TObjArray *arr = Name.Tokenize("#");
+        std::unique_ptr<TObjArray> arr(Name.Tokenize("#"));
         TString NucName = Form("%s : Energy Diff = %1.3f",arr->First()->GetName(),DeltaE[Index_Sorted[j]]);
         TString Transition1 = arr->At(1)->GetName();
         TString Transition2 = arr->At(2)->GetName();

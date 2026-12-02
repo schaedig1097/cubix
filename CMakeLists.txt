@@ -92,6 +92,19 @@ if(NOT HAS_ROOT_CONFIG)
     message(FATAL_ERROR "root-config not found, make sure root is loaded in your environment")
 endif()
 
+# Workaround: some ROOT builds with io_uring support (e.g. Arch's root 6.42) export ROOT::RIO with a link
+# dependency on uring::uring, but ROOTConfig.cmake never defines that target -> configure fails.
+# Define it here (before any find_package(ROOT), tkn-lib included) when nobody else did.
+if(NOT TARGET uring::uring)
+    find_library(URING_LIBRARY NAMES uring)
+    if(URING_LIBRARY)
+        add_library(uring::uring UNKNOWN IMPORTED)
+        set_target_properties(uring::uring PROPERTIES IMPORTED_LOCATION "${URING_LIBRARY}")
+    else()
+        add_library(uring::uring INTERFACE IMPORTED)
+    endif()
+endif()
+
 find_package(ROOT 6.20 CONFIG REQUIRED)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_INSTALL_PREFIX}/lib)
 

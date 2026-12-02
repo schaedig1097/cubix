@@ -34,6 +34,8 @@
 #include "CXRadReader.h"
 
 #include <sys/stat.h>
+#include <algorithm>
+#include <memory>
 
 #include "TH1.h"
 #include "TH2.h"
@@ -54,6 +56,13 @@ CXRadReader::CXRadReader()
 
 CXRadReader::~CXRadReader()
 {
+    for (auto &cube : gd3dn) {
+        gd3d = &cube;
+        close3dfile();
+    }
+
+    delete fGatedSpectrum;
+    delete fGatedSpectrumNoBG;
     delete hLUTHist;
     delete hTotalProj;
     delete hBackground;
@@ -102,6 +111,17 @@ Int_t CXRadReader::ReadTabFile(const TString &FileName)
             gbash_color->ErrorMessage(Form("No. of values in lookup table (%d) is not coherent with cube dimension (%d)",xxgd.lookmax, xxgd.numchs));
             return 1;
         }
+        // the entries index the energy arrays (1..numchs, 0 = unused channel)
+        if (xxgd.nclook < 1 || xxgd.nclook > 16384) {
+            gbash_color->ErrorMessage(Form("%s: invalid number of channels (%d)", FileName.Data(), xxgd.nclook));
+            return 1;
+        }
+        for (int i = 0; i < xxgd.nclook; ++i) {
+            if (xxgd.looktab[i] < 0 || xxgd.looktab[i] > xxgd.numchs) {
+                gbash_color->ErrorMessage(Form("%s: entry %d (%d) is outside the cube range [0,%d]", FileName.Data(), i, xxgd.looktab[i], xxgd.numchs));
+                return 1;
+            }
+        }
     }
 
     gbash_color->InfoMessage(Form("NCLook, LookMin, LookMax = %d, %d, %d",xxgd.nclook, xxgd.lookmin, xxgd.lookmax));
@@ -117,13 +137,17 @@ Int_t CXRadReader::ReadTotProj(const TString &FileName)
     if(!gSystem->IsFileInIncludePath(FileName)) {
         gbash_color->WarningMessage("No Total projection file detected, a default one will be built from the Cube");
 
-        if(AutoBuildProj(fCubeFileName,1) == 0) {
-            ReadTotProj(fCubeFileName.Copy().ReplaceAll(".cub",".spe"));
-        }
-        else {
+        if(AutoBuildProj(fCubeFileName,1) != 0) {
             gbash_color->ErrorMessage("Error occured while building the total projection");
             return 1;
         }
+        TString built = fCubeFileName.Copy().ReplaceAll(".cub",".spe");
+        // a second build attempt would fail the same way: do not recurse unless the file now exists
+        if(built == FileName || !gSystem->IsFileInIncludePath(built)) {
+            gbash_color->ErrorMessage("Built total projection " + built + " not found");
+            return 1;
+        }
+        return ReadTotProj(built);
     }
     else {
 
@@ -200,8 +224,17 @@ TH2 *CXRadReader::GetHistFrom2dpFile(const TString &filename)
         gbash_color->ErrorMessage(Form("File %s does not exist",filnam));
         return nullptr;
     }
-    FILE *file = fopen(filnam, "r");
     int histsize = reclen;
+    // luch, tmpspec and pro2d_temp hold at most MAXCHS channels
+    if (histsize < 1 || histsize > MAXCHS) {
+        gbash_color->ErrorMessage(Form("File %s has %d channels, at most %d are handled",filnam,histsize,MAXCHS));
+        return nullptr;
+    }
+    FILE *file = fopen(filnam, "r");
+    if (file == nullptr) {
+        gbash_color->ErrorMessage(Form("Cannot open file %s",filnam));
+        return nullptr;
+    }
 
     int   luch[MAXCHS];
 
@@ -243,13 +276,17 @@ Int_t CXRadReader::Read2DProj(const TString &FileName)
     if(!gSystem->IsFileInIncludePath(FileName)) {
         gbash_color->WarningMessage("No 2D projection file detected, a default one will be built from the Cube");
 
-        if(AutoBuildProj(fCubeFileName,2) == 0) {
-            Read2DProj(fCubeFileName.Copy().ReplaceAll(".cub",".2dp"));
-        }
-        else {
+        if(AutoBuildProj(fCubeFileName,2) != 0) {
             gbash_color->ErrorMessage("Error occured while building the 2D projection");
             return 1;
         }
+        TString built = fCubeFileName.Copy().ReplaceAll(".cub",".2dp");
+        // a second build attempt would fail the same way: do not recurse unless the file now exists
+        if(built == FileName || !gSystem->IsFileInIncludePath(built)) {
+            gbash_color->ErrorMessage("Built 2D projection " + built + " not found");
+            return 1;
+        }
+        return Read2DProj(built);
     }
     else {
 
@@ -261,7 +298,16 @@ Int_t CXRadReader::Read2DProj(const TString &FileName)
             gbash_color->ErrorMessage(Form("File %s does not exist",filnam));
             return 1;
         }
+        // one record (row) per channel: the file must match the cube
+        if (reclen != xxgd.numchs) {
+            gbash_color->ErrorMessage(Form("File %s has %d channels per row, the cube has %d",filnam,reclen,xxgd.numchs));
+            return 1;
+        }
         FILE *file = fopen(filnam, "r");
+        if (file == nullptr) {
+            gbash_color->ErrorMessage(Form("Cannot open file %s",filnam));
+            return 1;
+        }
 
         xxgd.luch[0] = 0;
         for (int iy = 1; iy < xxgd.numchs; ++iy) {
@@ -293,6 +339,12 @@ Int_t CXRadReader::ReadGG(TH2 *h)
 {
     if (h == nullptr) {
         gbash_color->ErrorMessage("input is null");
+        return 1;
+    }
+
+    // The RadWare arrays (luch, pro2d, spectra, ...) are sized for at most MAXCHS channels
+    if (h->GetNbinsX() < 1 || h->GetNbinsX() > MAXCHS) {
+        gbash_color->ErrorMessage(Form("Matrix has %d channels, RadWare tools handle at most %d ==> IGNORED", h->GetNbinsX(), MAXCHS));
         return 1;
     }
 
@@ -340,7 +392,9 @@ Int_t CXRadReader::ReadGG(TH2 *h)
     // Total Proj
 
     delete hTotalProj;
-    hTotalProj = h->ProjectionX();
+    // unique name: ProjectionX() would otherwise reuse (and later delete) a "<name>_px" histogram owned by someone else
+    hTotalProj = h->ProjectionX(Form("%s_CXRadTotProj_%p", h->GetName(), (void*)this));
+    hTotalProj->SetDirectory(nullptr);
     hTotalProj->Reset();
     hTotalProj->SetNameTitle("TotalProj","TotalProj");
 
@@ -360,6 +414,7 @@ Int_t CXRadReader::ReadGG(TH2 *h)
 
     delete hBackground;
     hBackground = dynamic_cast<TH1*>(hTotalProj->Clone());
+    hBackground->SetDirectory(nullptr);
     hBackground->Reset();
     hBackground->SetNameTitle("Background","Background");
 
@@ -371,7 +426,9 @@ Int_t CXRadReader::ReadGG(TH2 *h)
 
     // Init gates spectra
 
+    delete fGatedSpectrum;
     fGatedSpectrum = dynamic_cast<TH1*>(hTotalProj->Clone());
+    fGatedSpectrum->SetDirectory(nullptr);
     fGatedSpectrum->Reset();
     fGatedSpectrum->SetNameTitle("GatedSpectrum","GatedSpectrum");
     fGatedSpectrum->SetXTitle("Energy (keV)");
@@ -380,7 +437,9 @@ Int_t CXRadReader::ReadGG(TH2 *h)
     fGatedSpectrum->GetYaxis()->SetTitleOffset(0.8);
     fGatedSpectrum->SetStats();
 
+    delete fGatedSpectrumNoBG;
     fGatedSpectrumNoBG = dynamic_cast<TH1*>(hTotalProj->Clone());
+    fGatedSpectrumNoBG->SetDirectory(nullptr);
     fGatedSpectrumNoBG->Reset();
     fGatedSpectrumNoBG->SetNameTitle("GatedSpectrumBG","GatedSpectrumBG");
     fGatedSpectrumNoBG->SetXTitle("Energy (keV)");
@@ -475,8 +534,8 @@ Int_t CXRadReader::ReadCalibs(const TString &EnergyFileName, const TString &Effi
 {
     float f1, f2, x1, x2, x3;
     float  x, eg, eff;
-    int    i, j, jj, iorder, nterms;
-    char   title[800];
+    int    i, j, jj, iorder = 1, nterms = 2;
+    char   title[800] = {0}; // the readers copy at most 40 or 781 bytes into it
     TString filnam;
 
     /* get energy calibration */
@@ -495,6 +554,12 @@ Int_t CXRadReader::ReadCalibs(const TString &EnergyFileName, const TString &Effi
             gbash_color->ErrorMessage(EnergyFileName + " not readable");
             return 1;
         }
+        // fGains holds 6 coefficients: polynomial order 0 to 5
+        if (iorder < 0 || iorder > 5) {
+            gbash_color->ErrorMessage(Form("%s: invalid polynomial order %d", EnergyFileName.Data(), iorder));
+            return 1;
+        }
+        nterms = iorder + 1;
     }
     else {
         iorder = 1;
@@ -596,18 +661,21 @@ void CXRadReader::BuildHistos()
     // LUT
     delete hLUTHist;
     hLUTHist = new TH1D("LUT","LUT",xxgd.numchs,edges);
+    hLUTHist->SetDirectory(nullptr);
     hLUTHist->SetXTitle("Energy (keV)");
     hLUTHist->SetYTitle("BinWidth (keV)");
 
     // Total Proj
     delete hTotalProj;
     hTotalProj = new TH1D("TotalProj","TotalProj",xxgd.numchs,edges);
+    hTotalProj->SetDirectory(nullptr);
     hTotalProj->SetXTitle("Energy (keV)");
     hTotalProj->SetYTitle(Form("Counts (%g keV/bin)",hTotalProj->GetBinWidth(1)));
 
     // Background
     delete hBackground;
     hBackground = new TH1D("Background","Background",xxgd.numchs,edges);
+    hBackground->SetDirectory(nullptr);
     hBackground->SetXTitle("Energy (keV)");
     hBackground->SetYTitle(Form("Counts (%g keV/bin)",hBackground->GetBinWidth(1)));
 
@@ -615,6 +683,7 @@ void CXRadReader::BuildHistos()
 
     delete h2DProj;
     h2DProj = new TH2D("2DProj","2DProj",xxgd.numchs,edges,xxgd.numchs,edges);
+    h2DProj->SetDirectory(nullptr);
     h2DProj->SetXTitle("E#gamma_{1}");
     h2DProj->SetYTitle("E#gamma_{2}");
 
@@ -654,12 +723,16 @@ void CXRadReader::BuildHistos()
         }
     }
 
+    delete fGatedSpectrum;
     fGatedSpectrum = new TH1D("GatedSpectrum","GatedSpectrum",xxgd.numchs,edges);
+    fGatedSpectrum->SetDirectory(nullptr);
     fGatedSpectrum->SetXTitle("Energy (keV)");
     fGatedSpectrum->SetYTitle(Form("Counts (%g keV/bin)",fGatedSpectrum->GetBinWidth(1)));
     fGatedSpectrum->SetStats();
 
+    delete fGatedSpectrumNoBG;
     fGatedSpectrumNoBG = new TH1D("GatedSpectrumBG","GatedSpectrumBG",xxgd.numchs,edges);
+    fGatedSpectrumNoBG->SetDirectory(nullptr);
     fGatedSpectrumNoBG->SetXTitle("Energy (keV)");
     fGatedSpectrumNoBG->SetYTitle(Form("Counts (%g keV/bin)",fGatedSpectrum->GetBinWidth(1)));
     fGatedSpectrumNoBG->SetStats();
@@ -802,6 +875,7 @@ int CXRadReader::Project2D(vector< pair<float, float> > gates)
 
     delete fGatedSpectrum;
     fGatedSpectrum = dynamic_cast<TH1*>(hTotalProj->Clone());
+    fGatedSpectrum->SetDirectory(nullptr);
     fGatedSpectrum->Reset();
     fGatedSpectrum->SetXTitle("Energy (keV)");
     fGatedSpectrum->SetYTitle(Form("Counts (%g keV/bin)",fGatedSpectrum->GetBinWidth(1)));
@@ -812,6 +886,7 @@ int CXRadReader::Project2D(vector< pair<float, float> > gates)
 
     delete fGatedSpectrumNoBG;
     fGatedSpectrumNoBG = dynamic_cast<TH1*>(hTotalProj->Clone());
+    fGatedSpectrumNoBG->SetDirectory(nullptr);
     fGatedSpectrumNoBG->Reset();
     fGatedSpectrumNoBG->SetXTitle("Energy (keV)");
     fGatedSpectrumNoBG->SetYTitle(Form("Counts (%g keV/bin)",fGatedSpectrum->GetBinWidth(1)));
@@ -894,6 +969,7 @@ int CXRadReader::Project3D(vector< pair<float, float> > gatesX, vector< pair<flo
 
     delete fGatedSpectrum;
     fGatedSpectrum = dynamic_cast<TH1*>(hTotalProj->Clone());
+    fGatedSpectrum->SetDirectory(nullptr);
     fGatedSpectrum->Reset();
     fGatedSpectrum->SetXTitle("Energy (keV)");
     fGatedSpectrum->SetYTitle(Form("Counts (%g keV/bin)",fGatedSpectrum->GetBinWidth(1)));
@@ -904,6 +980,7 @@ int CXRadReader::Project3D(vector< pair<float, float> > gatesX, vector< pair<flo
 
     delete fGatedSpectrumNoBG;
     fGatedSpectrumNoBG = dynamic_cast<TH1*>(hTotalProj->Clone());
+    fGatedSpectrumNoBG->SetDirectory(nullptr);
     fGatedSpectrumNoBG->Reset();
     fGatedSpectrumNoBG->SetXTitle("Energy (keV)");
     fGatedSpectrumNoBG->SetYTitle(Form("Counts (%g keV/bin)",fGatedSpectrum->GetBinWidth(1)));
@@ -940,6 +1017,8 @@ Int_t CXRadReader::AutoBuildProj(TString FileName, Int_t Mode)
         gbash_color->ErrorMessage("Ooops, data2d malloc failed... please free up some memory");
         return 1;
     }
+    // freed on every return path
+    std::unique_ptr<unsigned int, void (*)(void *)> data2d_guard(data2d, free);
 
     /* calculate the mappings from 3d channel space to 2d channel space */
     i = 0;
@@ -1036,19 +1115,20 @@ Int_t CXRadReader::AutoBuildProj(TString FileName, Int_t Mode)
         }
     }
     else if (gd3d->cubetype==3) {  /* uncompressed 1/2 cube */
-        j = 1024;
-        k = 1 + ((length*(length+1)/2 * (length+6) + 1023) / 1024);
-        k = k * 1024;
+        // file offsets exceed INT_MAX for cubes longer than ~1600 channels: compute them as long
+        long pos3 = 1024;
+        long ovl3 = 1 + (((long)length*(length+1)/2 * (length+6) + 1023) / 1024);
+        ovl3 = ovl3 * 1024;
         for (iz=0; iz<length; iz++) {
             progress++;
 //            cout << Form("\r z: %4d ", iz);
             for (iy=0; iy<=iz; iy++) {
-                fseek(gd3d->CubeFile3d, ((long)j), SEEK_SET);
+                fseek(gd3d->CubeFile3d, pos3, SEEK_SET);
                 if (!fread(lobyte,length+6,1,gd3d->CubeFile3d)) {
                     gbash_color->ErrorMessage("Could not read cube file... aborting");
                     return 1;
                 }
-                j += length+6;
+                pos3 += length+6;
                 for (ix=0; ix<length; ix++)
                     *(data2d + iz*length + iy) += lobyte[ix];
 
@@ -1060,7 +1140,12 @@ Int_t CXRadReader::AutoBuildProj(TString FileName, Int_t Mode)
                     swap2(&numoverflows);
                     swap4(&overflowaddr);
                 }
-                fseek(gd3d->CubeFile3d, (long)k+(long)(overflowaddr*4), SEEK_SET);
+                // at most one overflow per channel: anything else is a corrupt file and would overrun 'overflows'
+                if (numoverflows > length || numoverflows > RW_MAXCH) {
+                    gbash_color->ErrorMessage("Corrupt cube file (overflow table)... aborting");
+                    return 1;
+                }
+                fseek(gd3d->CubeFile3d, ovl3+(long)overflowaddr*4, SEEK_SET);
                 if (!fread(overflows,4*numoverflows,1,gd3d->CubeFile3d)) {
                     gbash_color->ErrorMessage("Could not read cube file... aborting");
                     return 1;
@@ -1080,6 +1165,10 @@ Int_t CXRadReader::AutoBuildProj(TString FileName, Int_t Mode)
         TString nameout = FileName.Copy().ReplaceAll(".cub",".2dp");
 
         file=fopen(nameout,"w+");
+        if (file == nullptr) {
+            gbash_color->ErrorMessage("Cannot open " + nameout + " for writing, aborting...");
+            return 1;
+        }
 
         for (y=0; y<length; y++) {
             for (x=0; x<=y; x++) {
@@ -1091,6 +1180,7 @@ Int_t CXRadReader::AutoBuildProj(TString FileName, Int_t Mode)
             }
             if (!(fwrite(data1d, 4*length, 1, file))) {
                 gbash_color->ErrorMessage("Cannot write 2d file, aborting...");
+                fclose(file);
                 return 1;
             }
         }
@@ -1124,6 +1214,7 @@ int CXRadReader::open3dfile(TString &name, int *numchs_ret)
     cname = name;
 
     if (!gd3d) gd3d = &gd3dn[0];
+    close3dfile(); // reading a second cube: release the previous one
 
     if (!cname[0] || !(gd3d->CubeFile3d=fopen(cname,"r"))) {
         gbash_color->ErrorMessage(Form("Cannot open file %s for reading", cname.Data()));
@@ -1247,9 +1338,11 @@ int CXRadReader::close3dfile(void)
 {
     if (gd3d->CubeFile3d) {
         fclose(gd3d->CubeFile3d);
-        free(gd3d->mcnum);
-        gd3d->CubeFile3d = 0;
+        gd3d->CubeFile3d = nullptr;
     }
+    free(gd3d->mcnum);
+    gd3d->mcnum = nullptr;
+    recloaded = 0;
     return 0;
 }
 
@@ -1335,8 +1428,10 @@ int CXRadReader::read_cal_file(TString &filnam, char *title, int *iorder, double
     FILE *file;
     struct stat buf;
 
-    strncpy(fn1, filnam, 800);
-    strncpy(fn2, filnam, 800);
+    strncpy(fn1, filnam, 799);
+    fn1[799] = '\0';
+    strncpy(fn2, filnam, 799);
+    fn2[799] = '\0';
     j = setext(fn1, ".aca", 800);
     j = setext(fn2, ".cal", 800);
     if (strcmp(fn1+j, ".aca") && strcmp(fn2+j, ".cal")) {
@@ -1385,7 +1480,7 @@ int CXRadReader::read_cal_file(TString &filnam, char *title, int *iorder, double
             fclose(file);
             return 1;
         }
-        strncpy(title, &cbuf[18], 800);
+        strncpy(title, &cbuf[18], 800 - 18 - 1); // cbuf holds 800 bytes
         rl = get_file_rec(file, cbuf, 800, 0);
         fclose(file);
         if (rl != 52 && rl != -52) {
@@ -1427,8 +1522,10 @@ int CXRadReader::read_eff_file(TString &filnam, char *title, double *pars_d)
     FILE *file;
     struct stat buf;
 
-    strncpy(fn1, filnam, 800);
-    strncpy(fn2, filnam, 800);
+    strncpy(fn1, filnam, 799);
+    fn1[799] = '\0';
+    strncpy(fn2, filnam, 799);
+    fn2[799] = '\0';
     j = setext(fn1, ".aef", 800);
     j = setext(fn2, ".eff", 800);
     if (strcmp(fn1+j, ".aef") && strcmp(fn2+j, ".eff")) {
@@ -1526,6 +1623,11 @@ int CXRadReader::add_gate(float elo, float ehi)
     ilo = hTotalProj->GetXaxis()->FindBin(elo)-1;
     ihi = hTotalProj->GetXaxis()->FindBin(ehi)-1;
 
+    // FindBin() gives the under/overflow bins for limits outside the axis: keep the channels inside the arrays
+    if (ilo > ihi) std::swap(ilo, ihi);
+    ilo = std::max(0, std::min(ilo, xxgd.numchs - 1));
+    ihi = std::max(0, std::min(ihi, xxgd.numchs - 1));
+
     //    cout<<"add_gate("<<elo<<","<<ehi<<"): ilo="<<ilo<<" ; ihi="<<ihi<<endl;
 
     /* copy data from 2D projection */
@@ -1579,6 +1681,13 @@ int CXRadReader::add_trip_gate(float elo1, float ehi1, float elo2, float ehi2)
 
     ilo2 = hTotalProj->GetXaxis()->FindBin(elo2)-1;
     ihi2 = hTotalProj->GetXaxis()->FindBin(ehi2)-2;
+
+    // FindBin() gives the under/overflow bins for limits outside the axis: keep the channels inside the arrays
+    ilo1 = std::max(ilo1, 0);
+    ilo2 = std::max(ilo2, 0);
+    ihi1 = std::min(ihi1, xxgd.numchs - 1);
+    ihi2 = std::min(ihi2, xxgd.numchs - 1);
+    if (ilo1 > ihi1 || ilo2 > ihi2) return 0; // empty gate
 
     read_cube(ilo1, ihi1, ilo2, ihi2);
     for (iy = ilo2; iy <= ihi2; ++iy) {
@@ -1707,16 +1816,17 @@ int CXRadReader::read3dcube(int lo1, int hi1, int lo2, int hi2, int *spec_ret)
     /* now go read the cube to get the gate */
 
     if (gd3d->cubetype==3) {  /* uncompressed 1/2 cube */
-        j = 1024;
-        k = 1 + ((length*(length+1)/2 * (length+6) + 1023) / 1024);
-        k = k * 1024;
+        // file offsets exceed INT_MAX for cubes longer than ~1600 channels: compute them as long
+        long pos3 = 1024;
+        long ovl3 = 1 + (((long)length*(length+1)/2 * (length+6) + 1023) / 1024);
+        ovl3 = ovl3 * 1024;
         for (iz=lim[1][0]; iz<=lim[1][1]; iz++) {
             for (iy=lim[0][0]; iy<=lim[0][1]; iy++) {
                 if (iy<=iz)
-                    j = 1024 + (iz*(iz+1)/2 + iy)*(length+6);
+                    pos3 = 1024 + ((long)iz*(iz+1)/2 + iy)*(length+6);
                 else
-                    j = 1024 + (iy*(iy+1)/2 + iz)*(length+6);
-                fseek(gd3d->CubeFile3d, ((long)j), SEEK_SET);
+                    pos3 = 1024 + ((long)iy*(iy+1)/2 + iz)*(length+6);
+                fseek(gd3d->CubeFile3d, pos3, SEEK_SET);
                 if (!fread(lobyte,length+6,1,gd3d->CubeFile3d)) {
                     printf("\007  ERROR -- Could not read cube file... aborting.\n");
                     exit(-1);
@@ -1733,7 +1843,12 @@ int CXRadReader::read3dcube(int lo1, int hi1, int lo2, int hi2, int *spec_ret)
                     swap2(&numoverflows);
                     swap4(&overflowaddr);
                 }
-                fseek(gd3d->CubeFile3d, (long)k+(long)(overflowaddr*4), SEEK_SET);
+                // at most one overflow per channel: anything else is a corrupt file and would overrun 'overflows'
+                if (numoverflows > length || numoverflows > RW_MAXCH) {
+                    printf("\007  ERROR -- Corrupt cube file (overflow table)... aborting.\n");
+                    exit(-1);
+                }
+                fseek(gd3d->CubeFile3d, ovl3+(long)overflowaddr*4, SEEK_SET);
                 if (!fread(overflows,4*numoverflows,1,gd3d->CubeFile3d)) {
                     printf("\007  ERROR -- Could not read cube file... aborting.\n");
                     exit(-1);
@@ -1746,6 +1861,7 @@ int CXRadReader::read3dcube(int lo1, int hi1, int lo2, int hi2, int *spec_ret)
                     /*  ACKK!! A bug!     DCR   3-April-1998
            *	  spec_ret[overflows[x][0]] += (int)overflows[x][1];
            */
+                    if (overflows[x][0] < 1 || overflows[x][0] > length) continue; // corrupt entry
                     spec_ret[overflows[x][0]-1] += (int)overflows[x][1];
                 }
             }
@@ -1958,11 +2074,11 @@ int CXRadReader::read3dcube(int lo1, int hi1, int lo2, int hi2, int *spec_ret)
 void CXRadReader::getmc3d(int num, unsigned int mc[256])
 {
     int i, skip, mcl, nbytes;
-    static Record3D rec;
-    static int recnum=0;      /* number of any currently loaded record */
-    static int oldnum=0;      /* number of last minicube decompressed, if any */
-    static int srnum=0;
-    static unsigned char *mcptr;
+    Record3D &rec = fMcRec;
+    int &recnum = fMcRecNum;
+    int &oldnum = fMcOldNum;
+    int &srnum = fMcSrNum;
+    unsigned char *&mcptr = fMcPtr;
     unsigned char cbuf[1024];
 
     if ((!recloaded) ||

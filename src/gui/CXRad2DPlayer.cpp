@@ -169,7 +169,7 @@ CXRad2DPlayer::CXRad2DPlayer(const TGCompositeFrame *MotherFrame, UInt_t w, UInt
 }
 
 CXRad2DPlayer::~CXRad2DPlayer(){
-    delete GetProj();
+    // projections are owned by their canvas (kCanDelete)
 }
 
 CXRadCubeTH1Proj *CXRad2DPlayer::GetProj(){
@@ -263,6 +263,10 @@ void CXRad2DPlayer::Init(TH2 *hist)
     }
 
     CXRadCubeTH1Proj *NewProj = new CXRadCubeTH1Proj(hist, fNProjs);
+    if(!NewProj->IsValid()) {
+        delete NewProj;
+        return;
+    }
     NewProj->SetMainWindow(fMainWindow);
     NewProj->Set2DPlayer(this);
     fMainWindow->NewTab(1,fNProjs+1,"RadGG");
@@ -272,14 +276,17 @@ void CXRad2DPlayer::Init(TH2 *hist)
     TotalProj->SetTitle(Form("%s TotProj",hist->GetTitle()));
 
     Background = NewProj->GetBackground();
-    Background->SetName(Form("%s_Background",hist->GetName()));
-    Background->SetTitle(Form("%s_Background",hist->GetTitle()));
-    Background->SetLineColor(kRed);
-    Background->SetLineStyle(kDashed);
+    if(Background) {
+        Background->SetName(Form("%s_Background",hist->GetName()));
+        Background->SetTitle(Form("%s_Background",hist->GetTitle()));
+        Background->SetLineColor(kRed);
+        Background->SetLineStyle(kDashed);
+    }
 
     TVirtualPad *pad = fMainWindow->GetCanvas()->cd(1);
     NewProj->Draw("hist");
-    Background->Draw("hist same");
+    NewProj->SetBit(kCanDelete); // owned by the canvas: deleted with the tab
+    if(Background) Background->Draw("hist same");
     NewProj->SetCurrentPad(dynamic_cast<TPad*>(pad));
     pad->Update();
     pad->SetBit(TPad::kCannotMove);

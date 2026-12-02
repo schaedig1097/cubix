@@ -1243,6 +1243,9 @@ void CXGFileBrowser::DoubleClicked(TGListTreeItem *item, Int_t /*btn*/)
     CheckRemote(item);
     TGListTreeItem *pitem = item->GetParent();
     auto *obj = static_cast<TObject *>(item->GetUserData());
+    // File items carry their URL as a TObjString: CXFileList::DoubleClicked opens them, the browser does nothing
+    if (obj && obj->InheritsFrom(TObjString::Class()))
+        return;
     if (obj && !obj->InheritsFrom("TSystemFile")) {
         TString ext = obj->GetName();
         if (obj->InheritsFrom("TDirectory") && (obj->IsA() != TClass::Class())) {
@@ -1853,13 +1856,13 @@ void CXGFileBrowser::ToggleSort()
         //alphabetical sorting
         fListTree->SortChildren(item);
         fSortedItems.push_back(item);
-        fSortButton->SetState(kButtonEngaged);
+        if (fSortButton) fSortButton->SetState(kButtonEngaged);
     }
     else {
         fListTree->DeleteChildren(item);
         DoubleClicked(item, 1);
         fSortedItems.remove(item);
-        fSortButton->SetState(kButtonUp);
+        if (fSortButton) fSortButton->SetState(kButtonUp);
         gClient->NeedRedraw(fListTree, kTRUE);
         gClient->HandleInput();
         if (itemname) {

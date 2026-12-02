@@ -117,7 +117,11 @@ class CXRecalEnergy
 public:
 
     CXRecalEnergy();
-    virtual ~CXRecalEnergy(){}
+    virtual ~CXRecalEnergy();
+
+    // owns raw pointers (spectrum data, fitter, graphs): not copyable
+    CXRecalEnergy(const CXRecalEnergy&) = delete;
+    CXRecalEnergy& operator=(const CXRecalEnergy&) = delete;
 
     void StartCalib();
     void FitEfficiency();

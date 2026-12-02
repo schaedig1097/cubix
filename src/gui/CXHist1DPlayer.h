@@ -49,6 +49,7 @@ class TH1;
 class TGCheckButton;
 class TGListBox;
 class TVirtualPad;
+class TCanvas;
 class CXArrow;
 class CXHist1DPlayer;
 class CXFit;
@@ -97,6 +98,7 @@ class CXHist1DPlayer : public TGVerticalFrame
     TList* fListOfFitObjects      = nullptr;
     TList* fListOfFitObjectsSaved = nullptr;
     TList* fListOfBgdFitObjects   = nullptr;
+    TList* fTrash                 = nullptr; ///< removed fits, deleted at the end of the next HandleMouse
 
     vector<Float_t> fEnergies;
     vector<Float_t> fFitEnergies;
@@ -127,9 +129,12 @@ class CXHist1DPlayer : public TGVerticalFrame
     void LastFit();
 
     void EndFit() { DoNewFit = false; }
+    void EndBgdFit() { DoNewBgdFit = false; }
+    void EmptyTrash();
     void DoFit();
     void DoBgdFit();
     void ClearFits();
+    void ClearFitsOfCanvas(TCanvas* canvas);
     void RemoveFit(CXFit* fit);
     void RemoveBgdFit(CXBgdFit* fit);
 

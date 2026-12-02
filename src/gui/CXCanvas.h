@@ -68,34 +68,34 @@ protected:
    Bool_t   moved1D = false;
    Bool_t   moved2D = false;
    Bool_t   button1double = false;
-   Bool_t   fPPressed;
-   Bool_t   fJPressed;
-   Bool_t   fAgeOfEmpireMode;
-   Bool_t   fVenerMode;
+   Bool_t   fPPressed = false;
+   Bool_t   fJPressed = false;
+   Bool_t   fAgeOfEmpireMode = false;
+   Bool_t   fVenerMode = false;
    Bool_t   fPickable=false;
-   Bool_t   fHasDisabledClasses;
+   Bool_t   fHasDisabledClasses = false;
    TString  fDisabledClasses;
-   Bool_t   fHasDisabledObject;
+   Bool_t   fHasDisabledObject = false;
 
    TList    fDisabledObjects;
    TList    fShortCuts;
-   Int_t    fEnabledShortcuts;
+   Int_t    fEnabledShortcuts = 1;
    TString  fSavedAs;
 
-   TGFrame* fKeyHandler;         //! handler for keys
-   Bool_t   fFreezed;
+   TGFrame* fKeyHandler = nullptr; //! handler for keys
+   Bool_t   fFreezed = false;
 
    TBox *fZoomBox = nullptr;
 
-   Int_t fLastX;
-   Int_t fLastY;
-   Int_t fLastEvent;
-   TObject *fLastSelected;
+   Int_t fLastX = 0;
+   Int_t fLastY = 0;
+   Int_t fLastEvent = 0;
+   TObject *fLastSelected = nullptr;
 
-   TH1 *fSelectedHisto;
-   Float_t ScaleFact;
+   TH1 *fSelectedHisto = nullptr;
+   Float_t ScaleFact = 0.1;
 
-   Int_t fNPads;
+   Int_t fNPads = 0;
 
 public:
    CXCanvas();
@@ -118,6 +118,8 @@ public:
 
    void SaveCanvasAs();
    TCanvas *GetTCanvas();
+   //! Delete a canvas returned by GetTCanvas() without deleting the primitives it borrowed
+   void ReleaseTCanvas(TCanvas *c);
 
    void SetMainWindow(CXMainWindow *w);
 

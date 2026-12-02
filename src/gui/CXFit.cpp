@@ -69,11 +69,13 @@ CXFit::CXFit(const CXFit& other)
       fBindFWHM(other.fBindFWHM), fBindLT(other.fBindLT), fBindRT(other.fBindRT)
 {
     fListOfArrows = new TList();
+    fListOfArrows->SetOwner();
     if (other.fListOfArrows)
     {
         for (TObject* obj : *(other.fListOfArrows))
         {
-            CXArrow* arr = dynamic_cast<CXArrow*>(obj->Clone());
+            auto* arr = dynamic_cast<CXArrow*>(obj->Clone());
+            if (arr == nullptr) continue;
             arr->SetFit(this);
             fListOfArrows->Add(arr);
         }
@@ -82,67 +84,19 @@ CXFit::CXFit(const CXFit& other)
     fListOfPeaks->SetOwner();
 }
 
-CXFit& CXFit::operator=(const CXFit& other)
-{
-    if (this == &other) return *this; // Handle self-assignment
-
-    TObject::operator=(other);
-    fPad       = other.fPad;
-    fPlayer    = other.fPlayer;
-    fWorkspace = other.fWorkspace;
-
-    fEnergies  = other.fEnergies;
-    fBackgd    = other.fBackgd;
-    fFixedMean = other.fFixedMean;
-    fBindFWHM  = other.fBindFWHM;
-    fBindLT    = other.fBindLT;
-    fBindRT    = other.fBindRT;
-
-    // Delete existing objects before assigning new ones
-    delete fHistogram;
-    delete fFitFunction;
-    delete fBackFunction;
-    delete fResidue;
-    delete fListOfArrows;
-    delete fListOfPeaks;
-
-    fHistogram    = nullptr;
-    fFitFunction  = nullptr;
-    fBackFunction = nullptr;
-    fResidue      = nullptr;
-
-    fListOfArrows = new TList();
-    if (other.fListOfArrows)
-    {
-        for (TObject* obj : *(other.fListOfArrows)) { fListOfArrows->Add(obj->Clone()); }
-    }
-
-    fListOfPeaks = new TList();
-    if (other.fListOfPeaks)
-    {
-        for (TObject* obj : *(other.fListOfPeaks)) { fListOfPeaks->Add(obj->Clone()); }
-    }
-
-    fsavedStream.str();
-
-    return *this;
-}
-
 TObject* CXFit::Clone(const char* newname) const
 { return new CXFit(*this); }
 
 CXFit::~CXFit()
 {
-    if (fPad) Clear(fPad);
-
+    // Drawn objects carry kMustCleanup: deleting them also removes them from any pad.
+    // The pad itself is not touched here, it may already be gone.
     delete fListOfArrows;
 
     delete fFitFunction;
     delete fBackFunction;
     delete fResidue;
     delete fListOfPeaks;
-
-    if (fPlayer) fPlayer->GetMainWindow()->RefreshPads();
 }
 
 void CXFit::UpdateFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWorkspace* _workspace)
@@ -175,15 +129,11 @@ void CXFit::AddArrow(Double_t Energy)
 
 void CXFit::RemoveArrow(CXArrow* arrow)
 {
-    if (arrow == nullptr)
-    {
-        fListOfArrows->RemoveLast();
-        fPad->GetListOfPrimitives()->RemoveLast();
-    } else
-    {
-        fListOfArrows->Remove(arrow);
-        fPad->GetListOfPrimitives()->Remove(arrow);
-    }
+    if (arrow == nullptr) arrow = dynamic_cast<CXArrow*>(fListOfArrows->Last());
+    if (arrow == nullptr || !fListOfArrows->Remove(arrow)) return;
+
+    // kMustCleanup removes the arrow, its text and its box from the pad
+    delete arrow;
 
     Update();
 }
@@ -202,6 +152,8 @@ void CXFit::Update()
     fEnergies.clear();
     fBackgd.clear();
     fFixedMean.clear();
+
+    if (fPlayer == nullptr) return;
 
     fListOfArrows->Sort();
     TList back, Ener;
@@ -253,28 +205,31 @@ void CXFit::Update()
 
 void CXFit::Clear(TVirtualPad* pad)
 {
-    if (fPlayer) fPlayer->EndFit();
-
-    if (fPad == nullptr)
-    {
-        gbash_color->WarningMessage("No selected pad, ignored");
-        return;
-    }
     if (pad == nullptr) pad = fPad;
 
-    TList* list = pad->GetListOfPrimitives();
+    if (pad)
+    {
+        TList* list = pad->GetListOfPrimitives();
 
-    list->Remove(fFitFunction);
-    list->Remove(fBackFunction);
-    list->Remove(fResidue);
+        list->Remove(fFitFunction);
+        list->Remove(fBackFunction);
+        list->Remove(fResidue);
 
-    for (int i = 0; i < fListOfPeaks->GetEntries(); i++) list->Remove(fListOfPeaks->At(i));
+        for (int i = 0; i < fListOfPeaks->GetEntries(); i++) list->Remove(fListOfPeaks->At(i));
 
-    for (int i = 0; i < fListOfArrows->GetEntries(); i++) list->Remove(fListOfArrows->At(i));
+        for (int i = 0; i < fListOfArrows->GetEntries(); i++)
+        {
+            auto* arr = dynamic_cast<CXArrow*>(fListOfArrows->At(i));
+            if (arr) arr->ClearPad(pad, false);
+        }
+    }
 
-    fPlayer->RemoveFit(this);
-
-    fPlayer->GetMainWindow()->RefreshPads();
+    // The player unregisters the fit and deletes it later: 'this' stays valid until then
+    if (fPlayer)
+    {
+        fPlayer->RemoveFit(this);
+        fPlayer->GetMainWindow()->RefreshPads();
+    }
 }
 
 void CXFit::Fit()
@@ -453,7 +408,8 @@ void CXFit::Fit()
 
     fHistogram->GetXaxis()->SetRangeUser(x, y);
 
-    TString FitOpt = "R0S";
+    // N: do not store a copy of fFitFunction in the histogram: it captures 'this' and would outlive the fit
+    TString FitOpt = "R0NS";
     if (fPlayer->GetPrintLevel() > 0) FitOpt += "V";
     FitOpt += fPlayer->fFitOptions->GetText();
     TFitResultPtr r = fHistogram->Fit(fFitFunction, FitOpt.Data());

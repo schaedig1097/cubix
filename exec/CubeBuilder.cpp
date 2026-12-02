@@ -29,8 +29,10 @@
 #include <time.h>
 #include <signal.h>
 #include <chrono>
+#include <memory>
 
 #include "TTree.h"
+#include "TLeaf.h"
 #include "TString.h"
 #include "TMath.h"
 #include "TChain.h"
@@ -89,7 +91,9 @@ TBranch *b_EGamma = nullptr;
 TBranch *b_MultGamma = nullptr;
 
 Int_t fGammaMult;
-Float_t fEGamma[500];
+constexpr Int_t kMaxGammas = 500;
+Float_t fEGamma[kMaxGammas];
+ULong64_t fNumberOfSkippedEvents = 0;
 
 TTreeFormula *fTreeFormula = nullptr;
 
@@ -157,8 +161,8 @@ int setup_replay(void)
             cbuf[strlen(cbuf)-1]=0;
             tnam = cbuf;
             if(!tnam.EndsWith(".log")) tnam.Append(".log");
-            return 11;
         }
+        return 11; // no log file: everything below writes to it
     }
 
     /* read in lookup table */
@@ -246,7 +250,7 @@ FILE *open_3cube (const TString &name, int length, FILE *mesg)
     if (!name) return NULL;
     if (!(file=fopen(name,"r+"))) {
         if (!(file=fopen(name,"w+"))) {
-            gbash_color->ErrorMessage("Cannot open file %s.\n", name.Data());
+            gbash_color->ErrorMessage(Form("Cannot open file %s.", name.Data()));
             return NULL;
         }
     }
@@ -810,6 +814,18 @@ Int_t InitTree()
     fChain->Add(fTreeFileName);
     if(!fChain->GetEntry(0)) return 1;
 
+    // fEGamma has a fixed size: refuse trees whose energy array can be longer
+    TLeaf *leaf = fChain->GetLeaf(fEGammaName);
+    if(leaf == nullptr) {
+        gbash_color->ErrorMessage(Form("Branch %s not found in the tree", fEGammaName.Data()));
+        return 1;
+    }
+    Int_t maxlen = leaf->GetLeafCount() ? leaf->GetLeafCount()->GetMaximum() : leaf->GetLenStatic();
+    if(maxlen > kMaxGammas) {
+        gbash_color->ErrorMessage(Form("Branch %s holds up to %d values, at most %d are supported", fEGammaName.Data(), maxlen, kMaxGammas));
+        return 1;
+    }
+
     fChain->SetBranchAddress(fGammaMultName, &fGammaMult, &b_MultGamma);
     fChain->SetBranchAddress(fEGammaName, fEGamma, &b_EGamma);
 
@@ -841,6 +857,13 @@ int FillFromTree(int *elist){
 
     if(fGammaMult<3)
         return 0;
+
+    // elist holds RW_MAXMULT values: skip (and count) events with a higher multiplicity
+    if(fGammaMult > RW_MAXMULT || fGammaMult > kMaxGammas) {
+        if(fNumberOfSkippedEvents++ == 0)
+            gbash_color->WarningMessage(Form("Events with a multiplicity above %d are skipped", RW_MAXMULT));
+        return 0;
+    }
 
     if(fTreeFormula) {
          for(Int_t j = 0; j < fTreeFormula->GetNdata(); ++j)  {
@@ -926,7 +949,7 @@ int main (int argc, char **argv)
         dbinfo[0]=3;
         j = 0;
         for (i=0; i<gemult; i++) {
-            if (elist[i] >= 0 && elist[i] < gd.adcmax && luch[elist[i]]>0)
+            if (elist[i] >= 0 && elist[i] < gd.adcmax && elist[i] < 16384 && luch[elist[i]]>0 && luch[elist[i]] <= gd.length)
                 elist[j++] = luch[elist[i]]-1;
         }
         gemult = j;
@@ -1013,14 +1036,22 @@ int main (int argc, char **argv)
             datim(),fCurrentEntry,fNumberOfFilledEvents,numincr);
     printf("%s",cbuf);
     fprintf(gd.LogFile,"%s",cbuf);
+    if(fNumberOfSkippedEvents) {
+        snprintf(cbuf,sizeof(cbuf)-1,"    Skipped events (mult > %d)    = %llu\n",RW_MAXMULT,fNumberOfSkippedEvents);
+        printf("%s",cbuf);
+        fprintf(gd.LogFile,"%s",cbuf);
+    }
 
     fflush(stdout);
     fclose(gd.LogFile);
 
     gbash_color->InfoMessage("Creating 1D and 2D cube projections:");
 
-    CXRadReader *radreader = new CXRadReader;
-    radreader->ReadCube(fCubeFileName.Copy().Append(".cub"));
+    auto radreader = std::make_unique<CXRadReader>();
+    if(radreader->ReadCube(fCubeFileName.Copy().Append(".cub"))) {
+        gbash_color->ErrorMessage("Cannot read back the cube, projections not built");
+        exit(EXIT_FAILURE);
+    }
     radreader->AutoBuildProj(fCubeFileName.Copy().Append(".cub"),3);
 
     gbash_color->InfoMessage("Writting cube info in: " + fCubeFileName.Copy().Append(".conf"));

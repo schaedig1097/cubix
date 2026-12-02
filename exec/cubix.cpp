@@ -64,7 +64,7 @@ class TInterruptHandler : public TSignalHandler {
       {
          // do anything
 
-          fCXMainWindow->CloseWindow();
+          if(fCXMainWindow) fCXMainWindow->CloseWindow();
 
           return kTRUE;
       }
@@ -89,6 +89,10 @@ bool ReadCubixrc()
         if(line.BeginsWith("#")) continue;
         line.ReplaceAll("\t"," ");
         TObjArray *arr = line.Tokenize(" ");
+        if(arr->GetEntries() == 0) { // blank line
+            delete arr;
+            continue;
+        }
         TString Key = arr->First()->GetName();
         if(Key.EqualTo("CXWorkspace",TString::kIgnoreCase) && arr->GetEntries()==2) {
             CXWorkspace = gSystem->ExpandPathName(arr->Last()->GetName());
@@ -121,7 +125,8 @@ int main(int argc, char **argv)
         cout<<"Environment variable: CUBIX_SYS needs to be define ==> EXIT"<<endl;
         return 1;
     }
-    gEnv->SetValue("Gui.IconPath",Form("%s/icons:%s/share/root/icons:%s/icons",getenv("ROOTSYS"),getenv("ROOTSYS"),getenv("CUBIX_SYS")));
+    const char *rootsys = getenv("ROOTSYS") ? getenv("ROOTSYS") : "";
+    gEnv->SetValue("Gui.IconPath",Form("%s/icons:%s/share/root/icons:%s/icons",rootsys,rootsys,getenv("CUBIX_SYS")));
     gEnv->SetValue("X11.UseXft","yes");
     gEnv->SetValue("Canvas.ShowGuideLines","false");
     gEnv->SetValue("Unix.*.Root.UseTTFonts","true");

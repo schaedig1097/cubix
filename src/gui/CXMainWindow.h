@@ -37,6 +37,7 @@
 #include <set>
 
 #include "TGFrame.h"
+#include <atomic>
 #include <future>
 
 #include "RQ_OBJECT.h"
@@ -264,7 +265,12 @@ public:
 
     void OpenFile(TString filename);
 
-    TVirtualPad *GetSelectedPad() { return fSelectedPad; }
+    //! Selected pad, or nullptr if the cached pad no longer belongs to an open canvas
+    TVirtualPad *GetSelectedPad();
+    /// True if obj is drawn in a pad of any canvas (never dereferences obj, so a stale pointer is safe to test)
+    static Bool_t IsDrawn(TObject *obj);
+    //! Make the pad that shows 'hist' the selected one, drawing it in the selected pad if needed
+    Bool_t SelectHistoPad(TH1 *hist);
     void SetSelectedPad(TVirtualPad *pad) { fSelectedPad = pad; }
 
     Bool_t IsCtrlOn() { return fCTRL; }
@@ -297,9 +303,10 @@ private:
     void SaveHistTo() { fCanvas->SaveHistTo(); }
 
     std::future<void> loadingFuture;
-    bool fdb_loaded = false;
-    bool fstop_db_loading = false;
-    bool fdb_loading_paused = false;
+    // shared with the database loading thread
+    std::atomic<bool> fdb_loaded{false};         //!
+    std::atomic<bool> fstop_db_loading{false};   //!
+    std::atomic<bool> fdb_loading_paused{false}; //!
 
     void load_tkn_db();
     void wait();

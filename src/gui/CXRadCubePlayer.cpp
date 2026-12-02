@@ -78,7 +78,7 @@ CXRadCubePlayer::CXRadCubePlayer(const TGCompositeFrame *MotherFrame, UInt_t w, 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, "Use FWHM: "), new TGLayoutHints(kLHintsCenterY | kLHintsLeft,3,0,0,0));
     fUseFWHM = new TGCheckButton(fHorizontalFrame);
     fUseFWHM->SetState(kButtonUp);
-    fUseFWHM->Connect("Clicked()","CXRad2DPlayer", this, "ToggleFWHM()");
+    fUseFWHM->Connect("Clicked()","CXRadCubePlayer", this, "ToggleFWHM()");
     fHorizontalFrame->AddFrame(fUseFWHM,new TGLayoutHints(kLHintsLeft | kLHintsCenterY ,3,0,0,0));
 
     fHorizontalFrame->AddFrame(new TGLabel(fHorizontalFrame, "Gate frac: "), new TGLayoutHints(kLHintsCenterY | kLHintsLeft,5,0,0,0));
@@ -259,25 +259,32 @@ void CXRadCubePlayer::Init(CXRadReader *radreader)
 {
     TH1 *Background = nullptr;
 
-    if(radreader == nullptr) {
+    if(radreader == nullptr || radreader->GetTotalProjection() == nullptr) {
         cout<<"No RadCube found, ignored"<<endl;
         return;
     }
 
     CXRadCubeTH1Proj *NewProj = new CXRadCubeTH1Proj(radreader, fNProjs);
+    if(!NewProj->IsValid()) {
+        delete NewProj;
+        return;
+    }
     NewProj->SetMainWindow(fMainWindow);
     NewProj->SetCubePlayer(this);
     fMainWindow->NewTab(1,fNProjs+1,"RadCube");
 
     Background = NewProj->GetBackground();
-    Background->SetName(Form("%s_Background",radreader->GetName().Data()));
-    Background->SetTitle(Form("%s_Background",radreader->GetName().Data()));
-    Background->SetLineColor(kRed);
-    Background->SetLineStyle(kDashed);
+    if(Background) {
+        Background->SetName(Form("%s_Background",radreader->GetName().Data()));
+        Background->SetTitle(Form("%s_Background",radreader->GetName().Data()));
+        Background->SetLineColor(kRed);
+        Background->SetLineStyle(kDashed);
+    }
 
     TVirtualPad *pad = fMainWindow->GetCanvas()->cd(1);
     NewProj->Draw("hist");
-    Background->Draw("hist same");
+    NewProj->SetBit(kCanDelete); // owned by the canvas: deleted with the tab
+    if(Background) Background->Draw("hist same");
     NewProj->SetCurrentPad(dynamic_cast<TPad*>(pad));
     pad->Update();
     pad->SetBit(TPad::kCannotMove);

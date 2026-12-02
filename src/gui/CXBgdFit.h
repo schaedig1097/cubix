@@ -63,6 +63,8 @@ private:
 public:
     CXBgdFit(TH1 *hist, TVirtualPad *pad, CXHist1DPlayer *player, CXWorkspace *_workspace=nullptr);
     ~CXBgdFit();
+    CXBgdFit(const CXBgdFit&) = delete; // owns raw pointers
+    CXBgdFit& operator=(const CXBgdFit&) = delete;
 
     void AddArrow(Double_t Energy);
     void RemoveArrow(CXArrow *arrow = nullptr);

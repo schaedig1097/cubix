@@ -324,6 +324,8 @@ void CXHist2DPlayer::InitGG(TH2 *hist_in)
     }
 
     CXTH1Proj *NewProj = new CXTH1Proj(*TotalProj, fNProjs);
+    delete TotalProj; // copied by CXTH1Proj
+    TotalProj = nullptr;
     NewProj->SetMainWindow(fMainWindow);
     NewProj->SetPlayer(this);
     NewProj->SetTH2(hist);
@@ -331,6 +333,7 @@ void CXHist2DPlayer::InitGG(TH2 *hist_in)
 
     TVirtualPad *pad = fMainWindow->GetCanvas()->cd(1);
     NewProj->Draw("hist");
+    NewProj->SetBit(kCanDelete); // owned by the canvas: deleted with the tab
     NewProj->SetCurrentPad(dynamic_cast<TPad*>(pad));
     pad->Update();
     pad->SetBit(TPad::kCannotMove);

@@ -113,7 +113,10 @@ public:
     CXArrowBox(CXArrow *arrow) : TBox() {fArrow = arrow;}
     ~CXArrowBox(){;}
 
-    void Clean(){if(fArrow) {fArrow->ClearPad(); delete fArrow; fArrow = nullptr;}}
+    void SetArrow(CXArrow *arrow) {fArrow = arrow;}
+
+    //! Remove the parent arrow. Deletes the arrow, and therefore this box: do not touch the box after calling it.
+    void Clean();
 
     ClassDefOverride(CXArrowBox,0);
 };

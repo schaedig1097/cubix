@@ -342,6 +342,11 @@ void CXFitEfficiency::UpdateSources()
             if(manualvalue.IsFloat()) {
                 double val = manualvalue.Atof();
 
+                if(fEnergies.empty()) {
+                    gbash_color->WarningMessage("Error in manually removed energy: no transition defined yet");
+                    err=true;
+                    continue;
+                }
                 // remove the clostest value if diff lower than 1 keV
                 int index=0;
                 double closest = fEnergies.at(index).first;
@@ -398,7 +403,7 @@ void CXFitEfficiency::UpdateSources()
     }
     delete arr;
 
-    if(fERef>0.) {
+    if(fERef>0. && !fEnergies.empty()) {
         // define the ref peak at the closest one to the given value
         double closest = fEnergies.front().first;
         double diff = abs(closest-fERef);
@@ -429,7 +434,7 @@ void CXFitEfficiency::UpdateSources()
         return a.first < b.first;
     });
 
-    if(fERef==0.) fERef = fEnergies.back().first;
+    if(fERef==0. && !fEnergies.empty()) fERef = fEnergies.back().first;
 
     if(fEnergies.size() && fERef>0.) {
         gbash_color->InfoMessage(Form("Reference energy for printouts: %.3f keV",fERef));
@@ -609,14 +614,9 @@ void CXFitEfficiency::BuildEfficiencyCurve()
             fEfficiencyCanvas->cd();
         }
         else {
-            if(fEfficiencyCanvas) {
-                for(int i=0 ; i<gROOT->GetListOfCanvases()->GetEntries() ; i++) {
-                    if(((TString)gROOT->GetListOfCanvases()->At(i)->GetTitle()).EqualTo("Efficiency fit")) {
-                        gROOT->GetListOfCanvases()->RemoveAt(i);
-                        i--;
-                    }
-                }
-            }
+            // window closed by the user: the TCanvas survives without imp, free it
+            delete fEfficiencyCanvas;
+            fEfficiencyCanvas = nullptr;
             fEfficiencyCanvas = new TCanvas("Efficiency","Efficiency fit");
         }
         fRecalEnergy->fEfficiencyGraph->Draw("ape");
@@ -711,16 +711,16 @@ void CXFitEfficiency::DoFit()
 
     if(!r->IsValid()) {
         gbash_color->WarningMessage("Warning: Fit failed");
-        delete gROOT->FindObject("EffConfidence95");
+        delete fEfficiencyConfidenceIntervall;
         fEfficiencyConfidenceIntervall = nullptr;
     }
     else {
-        delete gROOT->FindObject("EffConfidence95");
+        delete fEfficiencyConfidenceIntervall;
         fEfficiencyConfidenceIntervall = new TH1D("EffConfidence95","Efficiency 0.95 confidence band", 10000, 0, 10000);
         (TVirtualFitter::GetFitter())->GetConfidenceIntervals(fEfficiencyConfidenceIntervall);
         fEfficiencyConfidenceIntervall->SetLineWidth(0);
         fEfficiencyConfidenceIntervall->SetFillColor(kBlue);
-        if(gPad->GetCanvas()->SupportAlpha()) {
+        if(gPad && gPad->GetCanvas() && gPad->GetCanvas()->SupportAlpha()) {
             fEfficiencyConfidenceIntervall->SetFillColorAlpha(kBlue,0.1);
             fEfficiencyConfidenceIntervall->SetFillStyle(1001);
         }
@@ -737,14 +737,9 @@ void CXFitEfficiency::DoFit()
         fEfficiencyCanvas->cd();
     }
     else {
-        if(fEfficiencyCanvas) {
-            for(int i=0 ; i<gROOT->GetListOfCanvases()->GetEntries() ; i++) {
-                if(((TString)gROOT->GetListOfCanvases()->At(i)->GetTitle()).EqualTo("Efficiency fit")) {
-                    gROOT->GetListOfCanvases()->RemoveAt(i);
-                    i--;
-                }
-            }
-        }
+        // window closed by the user: the TCanvas survives without imp, free it
+        delete fEfficiencyCanvas;
+        fEfficiencyCanvas = nullptr;
         fEfficiencyCanvas = new TCanvas("Efficiency","Efficiency fit");
     }
     fEfficiencyGraph->Draw("ape");
@@ -832,7 +827,7 @@ void CXFitEfficiency::AutoFit()
         fNE_FitPars[i][1]->SetNumber(fEfficiencyFunction->GetParameter(i+1));
     }
 
-    delete gROOT->FindObject("EffConfidence95");
+    delete fEfficiencyConfidenceIntervall;
     fEfficiencyConfidenceIntervall = nullptr;
 
     if(!r->IsValid()) {
@@ -843,7 +838,7 @@ void CXFitEfficiency::AutoFit()
         (TVirtualFitter::GetFitter())->GetConfidenceIntervals(fEfficiencyConfidenceIntervall);
         fEfficiencyConfidenceIntervall->SetLineWidth(0);
         fEfficiencyConfidenceIntervall->SetFillColor(kBlue);
-        if(gPad->GetCanvas()->SupportAlpha()) {
+        if(gPad && gPad->GetCanvas() && gPad->GetCanvas()->SupportAlpha()) {
             fEfficiencyConfidenceIntervall->SetFillColorAlpha(kBlue,0.1);
             fEfficiencyConfidenceIntervall->SetFillStyle(1001);
         }
@@ -858,14 +853,9 @@ void CXFitEfficiency::AutoFit()
         fEfficiencyCanvas->cd();
     }
     else {
-        if(fEfficiencyCanvas) {
-            for(int i=0 ; i<gROOT->GetListOfCanvases()->GetEntries() ; i++) {
-                if(((TString)gROOT->GetListOfCanvases()->At(i)->GetTitle()).EqualTo("Efficiency fit")) {
-                    gROOT->GetListOfCanvases()->RemoveAt(i);
-                    i--;
-                }
-            }
-        }
+        // window closed by the user: the TCanvas survives without imp, free it
+        delete fEfficiencyCanvas;
+        fEfficiencyCanvas = nullptr;
         fEfficiencyCanvas = new TCanvas("Efficiency","Efficiency fit");
     }
     fEfficiencyGraph->Draw("ape");
@@ -957,6 +947,12 @@ void CXFitEfficiency::Save()
 
     if(!workspace) {
         glog << error << "No Workspace named: " << WSName << do_endl;
+        return;
+    }
+
+    // the graph may have been deleted since the fit (window closed, sources re-analysed)
+    if(!CXMainWindow::IsDrawn(fEfficiencyGraph)) {
+        glog << error << "The fitted efficiency graph is no longer displayed, please redo the fit before saving" << do_endl;
         return;
     }
 

@@ -31,6 +31,7 @@
  *    knowledge of the CeCILL-B license and that you accept its terms.          *
  ********************************************************************************/
 
+#include <memory>
 #include "CXWSManager.h"
 
 #include <iostream>
@@ -78,7 +79,7 @@ void CXWorkspace::ReadWS()
     while (line.ReadLine(file))
     {
         line.ReplaceAll("\t", " ");
-        TObjArray *arr = line.Tokenize(" ");
+        std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
         if (arr->GetEntries() <= 1)
             continue;
         TString filename = arr->Last()->GetName();
@@ -124,17 +125,15 @@ void CXWorkspace::ReadWS()
             TString line;
             line.ReadLine(filetoread);
             line.ReadLine(filetoread);
-            TObjArray *arr = line.Tokenize(" ");
+            std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
             fAngCorrQis.at(0).at(0) = ((TString)arr->At(1)->GetName()).Atof();
             fAngCorrQis.at(0).at(1) = ((TString)arr->At(2)->GetName()).Atof();
             fAngCorrQis.at(0).at(2) = ((TString)arr->At(3)->GetName()).Atof();
-            delete arr;
             line.ReadLine(filetoread);
-            arr = line.Tokenize(" ");
+            arr.reset(line.Tokenize(" "));
             fAngCorrQis.at(1).at(0) = ((TString)arr->At(1)->GetName()).Atof();
             fAngCorrQis.at(1).at(1) = ((TString)arr->At(2)->GetName()).Atof();
             fAngCorrQis.at(1).at(2) = ((TString)arr->At(3)->GetName()).Atof();
-            delete arr;
         }
     }
 
@@ -176,7 +175,7 @@ void CXWorkspace::ReadWS()
             {
                 if (line.BeginsWith("#"))
                     continue;
-                TObjArray *arr = line.Tokenize(" ");
+                std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
                 if (line.BeginsWith("Range") && arr->GetEntries() == 3)
                 {
                     range.push_back(((TString)arr->At(1)->GetName()).Atof());
@@ -186,7 +185,6 @@ void CXWorkspace::ReadWS()
                     continue;
                 TString name = arr->First()->GetName();
                 params[name] = atof(arr->Last()->GetName());
-                delete arr;
             }
             if (!params.count("Order"))
             {
@@ -227,12 +225,12 @@ void CXWorkspace::ReadWS()
             double max = -1;
             while (line.ReadLine(file))
             {
-                if (!fCalibrationErrors && nbins > 0 && min != 1 && max != -1)
+                if (!fCalibrationErrors && nbins > 0 && min != -1 && max != -1)
                 {
                     fCalibrationErrors = new TH1D("CalibrationConfidence95", "Calibration 0.95 confidence band", nbins, min, max);
                     fCalibrationErrors->SetLineWidth(0);
                     fCalibrationErrors->SetFillColor(kBlue);
-                    if (gPad->GetCanvas()->SupportAlpha())
+                    if (TCanvas::SupportAlpha())
                     {
                         fCalibrationErrors->SetFillColorAlpha(kBlue, 0.1);
                         fCalibrationErrors->SetFillStyle(1001);
@@ -249,7 +247,7 @@ void CXWorkspace::ReadWS()
                         fCalibrationErrors->GetYaxis()->SetTitle(fCalibrationGraph->GetYaxis()->GetTitle());
                     }
                 }
-                TObjArray *arr = line.Tokenize(" ");
+                std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
                 if (line.BeginsWith("#"))
                 {
                     if (line.Contains("N Bins"))
@@ -270,7 +268,6 @@ void CXWorkspace::ReadWS()
                     fCalibrationErrors->SetBinContent(ibin, content);
                     fCalibrationErrors->SetBinError(ibin, error);
                 }
-                delete arr;
             }
         }
     }
@@ -332,7 +329,7 @@ void CXWorkspace::ReadWS()
             {
                 if (line.BeginsWith("#"))
                     continue;
-                TObjArray *arr = line.Tokenize(" ");
+                std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
                 if (line.BeginsWith("Range") && arr->GetEntries() == 3)
                 {
                     range.push_back(((TString)arr->At(1)->GetName()).Atof());
@@ -342,7 +339,6 @@ void CXWorkspace::ReadWS()
                     continue;
                 TString name = arr->First()->GetName();
                 params[name] = atof(arr->Last()->GetName());
-                delete arr;
             }
             if (range.size() != 2 || params.size() != 3)
             {
@@ -377,12 +373,12 @@ void CXWorkspace::ReadWS()
             double max = -1;
             while (line.ReadLine(file))
             {
-                if (!fFWHMErrors && nbins > 0 && min != 1 && max != -1)
+                if (!fFWHMErrors && nbins > 0 && min != -1 && max != -1)
                 {
                     fFWHMErrors = new TH1D("FWHMConfidence95", "FWHM 0.95 confidence band", nbins, min, max);
                     fFWHMErrors->SetLineWidth(0);
                     fFWHMErrors->SetFillColor(kBlue);
-                    if (gPad->GetCanvas()->SupportAlpha())
+                    if (TCanvas::SupportAlpha())
                     {
                         fFWHMErrors->SetFillColorAlpha(kBlue, 0.1);
                         fFWHMErrors->SetFillStyle(1001);
@@ -399,7 +395,7 @@ void CXWorkspace::ReadWS()
                         fFWHMErrors->GetYaxis()->SetTitle(fFWHMGraph->GetYaxis()->GetTitle());
                     }
                 }
-                TObjArray *arr = line.Tokenize(" ");
+                std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
                 if (line.BeginsWith("#"))
                 {
                     if (line.Contains("N Bins"))
@@ -420,7 +416,6 @@ void CXWorkspace::ReadWS()
                     fFWHMErrors->SetBinContent(ibin, content);
                     fFWHMErrors->SetBinError(ibin, error);
                 }
-                delete arr;
             }
         }
     }
@@ -463,7 +458,7 @@ void CXWorkspace::ReadWS()
             {
                 if (line.BeginsWith("#"))
                     continue;
-                TObjArray *arr = line.Tokenize(" ");
+                std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
                 if (line.BeginsWith("Range") && arr->GetEntries() == 3)
                 {
                     range.push_back(((TString)arr->At(1)->GetName()).Atof());
@@ -473,7 +468,6 @@ void CXWorkspace::ReadWS()
                 {
                     params[((TString)arr->At(0)->GetName())] = ((TString)arr->At(1)->GetName()).Atof();
                 }
-                delete arr;
             }
             if (range.size() != 2 || params.size() != 8)
             {
@@ -508,12 +502,12 @@ void CXWorkspace::ReadWS()
             double max = -1;
             while (line.ReadLine(file))
             {
-                if (!fEfficiencyErrors && nbins > 0 && min != 1 && max != -1)
+                if (!fEfficiencyErrors && nbins > 0 && min != -1 && max != -1)
                 {
                     fEfficiencyErrors = new TH1D("EfficiencyConfidence95", "Efficiency 0.95 confidence band", nbins, min, max);
                     fEfficiencyErrors->SetLineWidth(0);
                     fEfficiencyErrors->SetFillColor(kBlue);
-                    if (gPad->GetCanvas()->SupportAlpha())
+                    if (TCanvas::SupportAlpha())
                     {
                         fEfficiencyErrors->SetFillColorAlpha(kBlue, 0.1);
                         fEfficiencyErrors->SetFillStyle(1001);
@@ -530,7 +524,7 @@ void CXWorkspace::ReadWS()
                         fEfficiencyErrors->GetYaxis()->SetTitle(fEfficiencyGraph->GetYaxis()->GetTitle());
                     }
                 }
-                TObjArray *arr = line.Tokenize(" ");
+                std::unique_ptr<TObjArray> arr(line.Tokenize(" "));
                 if (line.BeginsWith("#"))
                 {
                     if (line.Contains("N Bins"))
@@ -551,7 +545,6 @@ void CXWorkspace::ReadWS()
                     fEfficiencyErrors->SetBinContent(ibin, content);
                     fEfficiencyErrors->SetBinError(ibin, error);
                 }
-                delete arr;
             }
         }
     }
@@ -1118,7 +1111,8 @@ void CXWSManager::LoadWS(TString _ws_dir)
         fActiveWorkspaceName = fActiveWorkspace->GetName();
         fActiveWSLabel->SetText(fActiveWorkspaceName);
         auto entry = fWSListBox->FindEntry(fActiveWorkspace->GetName());
-        fWSListBox->Select(entry->EntryId());
+        if (entry)
+            fWSListBox->Select(entry->EntryId());
 
         if (fActiveWorkspace->fQAngCorrQiFileName != "None" && fMainWindow->GetAngCorrPlayer())
         {
@@ -1130,7 +1124,10 @@ void CXWSManager::LoadWS(TString _ws_dir)
 
 void CXWSManager::RefreshWS()
 {
-    fWSList->RemoveAll();
+    // Keep the active workspace object (fits and players hold pointers to it), delete the others
+    if (fActiveWorkspace)
+        fWSList->Remove(fActiveWorkspace);
+    fWSList->Delete();
     fCurrentWorkspace = nullptr;
     fWSContentBox->RemoveAll();
 
@@ -1145,8 +1142,10 @@ void CXWSManager::RefreshWS()
             TString WSName = Form("%s/%s/%s.conf", fWorkspaceDirectory.Data(), obj->GetName(), obj->GetName());
             if (!gSystem->AccessPathName(WSName.Data()))
             {
-                CXWorkspace *WS = new CXWorkspace(obj->GetName(), fWorkspaceDirectory);
-                fWSList->Add(WS);
+                if (fActiveWorkspace && fActiveWorkspaceName == obj->GetName())
+                    fWSList->Add(fActiveWorkspace);
+                else
+                    fWSList->Add(new CXWorkspace(obj->GetName(), fWorkspaceDirectory));
             }
         }
     }

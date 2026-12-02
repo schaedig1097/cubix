@@ -71,9 +71,9 @@ private:
     Bool_t fAddNewGate2 = false;
 
     Bool_t   moved = false;
-    Double_t oldx, oldy;
-    Double_t xinit, yinit;
-    Double_t xmin, xmax, ymin, ymax;
+    Double_t oldx = 0, oldy = 0;
+    Double_t xinit = 0, yinit = 0;
+    Double_t xmin = 0, xmax = 0, ymin = 0, ymax = 0;
 
     TList *fListOfGates = nullptr;
 
@@ -90,13 +90,15 @@ private:
 
     TString fMode;
 
-    EKeySym fLastSym;
+    EKeySym fLastSym = kKey_Unknown;
 
-    int fNProjs;
+    int fNProjs = 0;
     int fCurrentProjPad = 0;
 
     vector<TH1 *> fProjection;
     bool fprojok = true;
+
+    Int_t fStatus = 0; ///< non-zero if reading the cube or matrix failed
 
 public:
     CXRadCubeTH1Proj(CXRadReader *radreader, int _nprojs=1);
@@ -104,6 +106,12 @@ public:
     CXRadCubeTH1Proj();
 
     ~CXRadCubeTH1Proj();
+
+    CXRadCubeTH1Proj(const CXRadCubeTH1Proj&) = delete;
+    CXRadCubeTH1Proj& operator=(const CXRadCubeTH1Proj&) = delete;
+
+    //! False if the cube/matrix could not be read: the object must then be deleted
+    Bool_t IsValid() const { return fStatus == 0 && fRadReader && fRadReader->GetTotalProjection(); }
 
     void SetMainWindow(CXMainWindow *w);
 

@@ -154,13 +154,15 @@ void CXGateBox::Update()
         fCentroid = X1 + fWidth;
     }
 
-    if(fAssociatedPad->GetLogy() == false){
-        SetY1(fAssociatedPad->GetUymin());
-        SetY2(fAssociatedPad->GetUymax());
-    }
-    else{
-        SetY1(TMath::Power(10,fAssociatedPad->GetUymin()));
-        SetY2(TMath::Power(10,fAssociatedPad->GetUymax()));
+    if(fAssociatedPad) {
+        if(fAssociatedPad->GetLogy() == false){
+            SetY1(fAssociatedPad->GetUymin());
+            SetY2(fAssociatedPad->GetUymax());
+        }
+        else{
+            SetY1(TMath::Power(10,fAssociatedPad->GetUymin()));
+            SetY2(TMath::Power(10,fAssociatedPad->GetUymax()));
+        }
     }
 
     fTitle = Form("%.1f_w%.1f",fCentroid,fWidth);
@@ -170,6 +172,10 @@ void CXGateBox::UpdateBox()
 {
     SetX1(fCentroid-fWidth);
     SetX2(fCentroid+fWidth);
+
+    fTitle = Form("%.1f_w%.1f",fCentroid,fWidth);
+
+    if(fAssociatedPad == nullptr) return;
 
     if(fAssociatedPad->GetLogy() == false){
         SetY1(fAssociatedPad->GetUymin());
@@ -655,16 +661,22 @@ void CXGateBox::ExecuteEvent(Int_t event, Int_t px, Int_t py)
 
 TObject* CXGateBox::Clone(const char* newname) const
 {
-    CXGateBox* obj = new CXGateBox(fCentroid,fWidth,fAssociatedPad);
-    if(newname)
+    // The clone is not attached to a pad: fAssociatedPad may belong to a tab that has been closed since.
+    // Callers attach it with SetPad().
+    CXGateBox* obj = new CXGateBox(fCentroid,fWidth,nullptr);
+    if(newname && newname[0])
         obj->SetName(newname);
-    obj->SetTitle(fTitle);
     if(fIsBGD)
         obj->SetBGD();
     if(fIsGate1)
         obj->SetGate1();
     if(fIsGate2)
         obj->SetGate2();
+    obj->SetX1(GetX1());
+    obj->SetX2(GetX2());
+    obj->SetY1(GetY1());
+    obj->SetY2(GetY2());
+    obj->SetTitle(fTitle);
 
     return obj;
 }
@@ -681,6 +693,8 @@ void CXGateBox::ls(Option_t *option) const
 TH1 *CXGateBox::GetHisto()
 {
     TH1 *hist = nullptr;
+
+    if(fAssociatedPad == nullptr) return nullptr;
 
     for(int i=0 ; i<fAssociatedPad->GetListOfPrimitives()->GetEntries() ; i++)
     {

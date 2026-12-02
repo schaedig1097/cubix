@@ -925,7 +925,7 @@ double CXCFitSpek::GF_y2w(int np, double yval, int side)
 {
   const double precision = 1.e-6;
 
-  if(!m_bGauss || np < 0 || np > m_nNpeaks) return 0.;
+  if(!m_bGauss || np < 0 || np >= m_nNpeaks) return 0.;
   if(yval <=0 || yval >= 1.)                return 0.;
 
   CFitRes *pRes = m_pRes+ np;
@@ -1031,7 +1031,7 @@ double CXCFitSpek::GFitPeak(double xx, int np)
 {
   double yy, f1;
 
-  if(!m_bGauss || np < 0 || np > m_nNpeaks) return 0.;
+  if(!m_bGauss || np < 0 || np >= m_nNpeaks) return 0.;
 
     yy   = (xx - m_pRes[np].Posi) / m_pRes[np].Sigma;
 
@@ -1648,7 +1648,7 @@ double CXCFitSpek::SFitWave(double xx, int np)
 {
   double yy, f1;
 
-  if(!m_bValid || np < 0 || np > m_nNpeaks) return 0.;
+  if(!m_bValid || np < 0 || np >= m_nNpeaks) return 0.;
 
   yy = xx - m_nChanA;
   f1 = m_pRes[np].Ampli *  sin( m_pRes[np].Omega * yy + m_pRes[np].Phase);

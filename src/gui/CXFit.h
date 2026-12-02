@@ -75,7 +75,7 @@ class CXFit : public TObject
   public:
     CXFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWorkspace* _workspace = nullptr);
     CXFit(const CXFit& other);            // Copy constructor
-    CXFit& operator=(const CXFit& other); // Copy assignment operator
+    CXFit& operator=(const CXFit& other) = delete;
     virtual ~CXFit();
 
     virtual TObject* Clone(const char* newname = "") const override;

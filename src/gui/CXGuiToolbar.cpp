@@ -72,7 +72,9 @@ void CXGuiToolbar::Init()
             spacing = 6;
             continue;
         }
-        AddButton(this, &gToolBarData1[i], spacing);
+        // AddButton writes the created button into the data: use a copy, the static table is shared by all toolbars
+        ToolBarData_t data = gToolBarData1[i];
+        AddButton(this, &data, spacing);
         spacing = 0;
     }
 }

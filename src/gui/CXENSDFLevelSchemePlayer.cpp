@@ -96,12 +96,10 @@ void CXENSDFLevelSchemePlayer::CleanArrows()
 
     for(int i=0 ; i<fListOfArrows->GetEntries() ; i++) {
         if(gPad->GetListOfPrimitives()->FindObject(fListOfArrows->At(i))) {
-            gPad->GetListOfPrimitives()->Remove(fListOfArrows->At(i));
-            fListOfArrows->RemoveAt(i);
-            gPad->GetListOfPrimitives()->Remove(fListOfLatex->At(i));
-            fListOfLatex->RemoveAt(i);
-            gPad->GetListOfPrimitives()->Remove(fListOfBoxes->At(i));
-            fListOfBoxes->RemoveAt(i);
+            // drawn objects have kMustCleanup: deleting them also removes them from the pads
+            delete fListOfArrows->RemoveAt(i);
+            delete fListOfLatex->RemoveAt(i);
+            delete fListOfBoxes->RemoveAt(i);
             i--;
         }
     }
@@ -126,7 +124,7 @@ shared_ptr<tklevel_scheme> CXENSDFLevelSchemePlayer::DrawArrows(TString ListOfNu
     fGuiLSPlayer->GetLifeTime(fMinLifeTime,fMaxLifeTime);
 
     fCurrentHist = h;
-    bool dodraw = (fCurrentHist!=nullptr);
+    bool dodraw = (fCurrentHist!=nullptr && gPad!=nullptr);
 
     if(dodraw) {
         fCurrentHist->GetYaxis()->UnZoom();
@@ -624,11 +622,12 @@ void CXENSDFLevelSchemePlayer::ProcessedEventLevelScheme(Int_t eventType, Int_t 
 
 void CXENSDFLevelSchemePlayer::RemoveArrow(Int_t ArrowIndex)
 {
-    TList *l = fMainWindow->GetCanvas()->GetListOfPrimitives();
+    if(ArrowIndex < 0 || ArrowIndex >= fListOfBoxes->GetEntries()) return;
 
-    l->Remove(fListOfBoxes->RemoveAt(ArrowIndex));
-    l->Remove(fListOfArrows->RemoveAt(ArrowIndex));
-    l->Remove(fListOfLatex->RemoveAt(ArrowIndex));
+    // drawn objects have kMustCleanup: deleting them also removes them from the pads
+    delete fListOfBoxes->RemoveAt(ArrowIndex);
+    delete fListOfArrows->RemoveAt(ArrowIndex);
+    delete fListOfLatex->RemoveAt(ArrowIndex);
 
     fMainWindow->GetCanvas()->Modified();
     fMainWindow->GetCanvas()->Update();

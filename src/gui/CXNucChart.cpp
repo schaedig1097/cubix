@@ -597,18 +597,18 @@ void CXNucChart::UpdateNucChart()
 int CXNucChart::PrintInListBox(TString mess, Int_t Type)
 {
     // #if (OS_TYPE == OS_LINUX)
-    const TGFont *ufont;         // will reflect user font changes
-    ufont = gClient->GetFont("-*-courier-medium-r-*-*-12-*-*-*-*-*-iso8859-1");
-    // ufont = gClient->GetFont("-adobe-times-medium-r-*-*-12-*-*-*-*-*-iso8859-1");
-    if (!ufont)
-        ufont = fClient->GetResourcePool()->GetDefaultFont();
-
-    TGGC   *uGC;           // will reflect user GC changes
-    // graphics context changes
-    GCValues_t val;
-    val.fMask = kGCFont;
-    val.fFont = ufont->GetFontHandle();
-    uGC = gClient->GetGC(&val, kTRUE);
+    // font and GC are created once: GetGC(..,kTRUE) allocates a new X GC on every call
+    static const TGFont *ufont = nullptr;
+    static TGGC *uGC = nullptr;
+    if (uGC == nullptr) {
+        ufont = gClient->GetFont("-*-courier-medium-r-*-*-12-*-*-*-*-*-iso8859-1");
+        if (!ufont)
+            ufont = gClient->GetResourcePool()->GetDefaultFont();
+        GCValues_t val;
+        val.fMask = kGCFont;
+        val.fFont = ufont->GetFontHandle();
+        uGC = gClient->GetGC(&val, kTRUE);
+    }
 
     TGTextLBEntry *entry = new TGTextLBEntry(fInfoBox->GetContainer(), new TGString(mess), fInfoBox->GetNumberOfEntries()+1, uGC->GetGC(), ufont->GetFontStruct());
     // #else
@@ -987,8 +987,10 @@ void CXNucChart::UpdateDataSet()
     TString dataset = fDataSetMode->GetSelectedEntry()->GetTitle();
     fSelectedLevelScheme = nullptr;
     if(fSelectedNucleus) fSelectedLevelScheme = fSelectedNucleus->get_level_scheme();
-    fSelectedLevelScheme->select_dataset(dataset.Data());
-    PrintInfos(true);
+    if(fSelectedLevelScheme) {
+        fSelectedLevelScheme->select_dataset(dataset.Data());
+        PrintInfos(true);
+    }
 
     if(!fMainWindow->is_db_loaded()) fMainWindow->pause_db_loading(false);
 }

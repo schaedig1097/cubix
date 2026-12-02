@@ -44,15 +44,16 @@ class TLatex;
 
 class CXNucleusBox : public TBox {
 protected:
-   Int_t fZ, fN;
+   Int_t fZ = 0, fN = 0;
    TString fName;
-   TLatex *fText;
+   TLatex *fText = nullptr;
    TLatex *fTextLT = nullptr;
 
 public:
    CXNucleusBox(shared_ptr<tkn::tknucleus> nuc, Double_t size = 0.5, Int_t colStable = kBlack, Int_t colRadio = kGray + 1, Int_t textsize=1, bool withlt=false, Int_t mode=0);
 
    CXNucleusBox(const CXNucleusBox&) ;
+   CXNucleusBox& operator=(const CXNucleusBox&) = delete;
    virtual ~CXNucleusBox();
    void Copy(TObject&) const;
 

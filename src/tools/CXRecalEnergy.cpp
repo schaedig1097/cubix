@@ -98,6 +98,18 @@ CXRecalEnergy::CXRecalEnergy() :
 {
 }
 
+CXRecalEnergy::~CXRecalEnergy()
+{
+    delete [] specData;
+    delete m_pCFit;
+    delete fCalibFunction;
+    delete fCalibGraph;
+    delete fResidueGraph;
+    delete fFWHMGraph;
+    delete fCalibConfidenceIntervall;
+    delete fEfficiencyGraph;
+}
+
 void CXRecalEnergy::Reset()
 {
     fSourceName = "";
@@ -115,6 +127,7 @@ void CXRecalEnergy::Reset()
     specAMPLdef = 5;
     specPeaks.clear();
     Energies.clear();
+    Energies_unc.clear();
     Delendae.clear();
     Intensities.clear();
     eBhead=0.0;
@@ -203,7 +216,8 @@ void CXRecalEnergy::StartCalib()
         return;
     }
 
-    if(fCalibOrder) {
+    // fCalibFunction is null when the calibration fit was not done (e.g. fewer than 2 peaks)
+    if(fCalibOrder && fCalibFunction) {
         double refPeakPosi=0, refPeakEner=0;
         int iref = -1;;
         if(refEner > 0 && fCalibOrder) {
@@ -280,7 +294,10 @@ void CXRecalEnergy::FitEfficiency()
         return;
     }
 
+    // Peaks[].erefindex indexes both Energies and Intensities: give them the order initialize() sorts Energies into
+    sort(Intensities.begin(), Intensities.end(), [](const array<double,4> &a, const array<double,4> &b) { return a[0] < b[0]; });
     Energies.clear();
+    Energies_unc.clear();
     for(auto &eff: Intensities) {
         Energies.push_back(eff.at(0));
         Energies_unc.push_back(eff.at(1));
@@ -332,9 +349,11 @@ void CXRecalEnergy::FitEfficiency()
 
 void CXRecalEnergy::initialize()
 {
+    delete m_pCFit; // initialize() runs for every calibration
     m_pCFit   = new CXCFitSpek();
     int  npars = m_pCFit->GFitParNumber();
-    int* vpars = (int *) new int [npars];
+    vector<int> vparsbuf(npars);
+    int* vpars = vparsbuf.data();
     m_pCFit->GFitParGet(vpars);
 
     // exclude the very first and last part of the spectrum
@@ -391,13 +410,16 @@ void CXRecalEnergy::initialize()
     for(int nn = 0; nn < eBnumb; nn++)
         Energies.push_back(eBhead + eBstep*nn);
 
+    // Energies_unc must stay aligned with Energies (indexed with the same erefindex): no uncertainty for added lines
+    Energies_unc.resize(Energies.size(), 0.);
+
     //    if(Energies.size() < 1) {
     //        Energies.push_back(1173.238);
     //        Energies.push_back(1332.513);
     //    }
     if(Delendae.size()) {
-        for(size_t dd = 0; dd < Delendae.size(); dd++) {
-            size_t closest = 1;
+        for(size_t dd = 0; dd < Delendae.size() && !Energies.empty(); dd++) {
+            size_t closest = 0;
             double delta   = fabs(Delendae[dd]-Energies[0]);
             for (size_t nn = 1; nn < Energies.size(); nn++) {
                 if(fabs(Delendae[dd]-Energies[nn]) < delta) {
@@ -406,11 +428,29 @@ void CXRecalEnergy::initialize()
                 }
             }
             Energies.erase(Energies.begin()+closest);
+            Energies_unc.erase(Energies_unc.begin()+closest);
         }
     }
-    sort( Energies.begin( ), Energies.end( ) );
 
-    if(Energies.size()==1) {
+    // sort the energies together with their uncertainties
+    {
+        vector<size_t> order(Energies.size());
+        for(size_t i = 0; i < order.size(); i++) order[i] = i;
+        sort(order.begin(), order.end(), [this](size_t a, size_t b) { return Energies[a] < Energies[b]; });
+        vector<double> e, de;
+        for(size_t i : order) {
+            e.push_back(Energies[i]);
+            de.push_back(Energies_unc[i]);
+        }
+        Energies.swap(e);
+        Energies_unc.swap(de);
+    }
+
+    if(Energies.empty()) {
+        if(Verbosity>=0) cout << "#  No energy given for the calibration" << endl;
+        refEner = 0;
+    }
+    else if(Energies.size()==1) {
         bOneLine  = true;
         bTwoLines = false;
         refEner = Energies[0];
@@ -461,6 +501,7 @@ void CXRecalEnergy::initialize()
 void CXRecalEnergy::AnalyseSources()
 {
     Energies.clear();
+    Energies_unc.clear();
 
     if(fSourceName.Contains("22Na",TString::kIgnoreCase))
     {
@@ -1304,7 +1345,9 @@ Int_t CXRecalEnergy::EROOTCalibration()
     fCalibGraph->GetXaxis()->SetTitle("Energy (channels)");
     fCalibGraph->GetYaxis()->SetTitle("Energy (keV)");
 
-    fFWHMGraph = new TGraphErrors;
+    // reuse the graph: the GUI may keep a pointer to it
+    if(fFWHMGraph) fFWHMGraph->Set(0);
+    else fFWHMGraph = new TGraphErrors;
     fFWHMGraph->SetName("FWHMGraph");
     fFWHMGraph->SetMarkerColor(kRed);
     fFWHMGraph->SetMarkerStyle(20);
@@ -1403,6 +1446,12 @@ Int_t CXRecalEnergy::EROOTCalibration()
 Int_t CXRecalEnergy::ROOTEffFit()
 {
     vector <Fitted>::iterator Iter;
+
+    // Peaks[].erefindex indexes Intensities as well as Energies
+    if(Intensities.size() != Energies.size()) {
+        cout << "Efficiency fit: energy list does not match the source intensities, ignored" << endl;
+        return 0;
+    }
 
     double bestSlope = 1.;
 

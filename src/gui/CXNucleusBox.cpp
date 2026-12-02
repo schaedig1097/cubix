@@ -164,6 +164,12 @@ CXNucleusBox::CXNucleusBox(shared_ptr<tkn::tknucleus> nuc, Double_t size, Int_t 
 CXNucleusBox::CXNucleusBox(const CXNucleusBox& obj)  : TBox()
 {
     obj.Copy(*this);
+    // each box owns its labels: deep-copy them (the destructor deletes them)
+    fZ = obj.fZ;
+    fN = obj.fN;
+    fName = obj.fName;
+    if(obj.fText) fText = dynamic_cast<TLatex*>(obj.fText->Clone());
+    if(obj.fTextLT) fTextLT = dynamic_cast<TLatex*>(obj.fTextLT->Clone());
 }
 
 CXNucleusBox::~CXNucleusBox()
@@ -175,7 +181,7 @@ CXNucleusBox::~CXNucleusBox()
 void CXNucleusBox::Draw(Option_t *option)
 {
     //    cout<<fText->GetTitle()<<" "<<fText->GetX()<<" "<<fText->GetY()<<endl;
-    fText->Draw();
+    if(fText) fText->Draw();
     if(fTextLT) fTextLT->Draw();
     TBox::Draw(option);
 }

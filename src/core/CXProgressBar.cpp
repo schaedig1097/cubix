@@ -83,12 +83,13 @@ void CXProgressBar::UpdateStatus()
         if(fdo_stop)break;
         std::this_thread::sleep_for(std::chrono::milliseconds(frefreshtime_in_msec));
 
-        if(fCurrentEntry==0) continue;
-        if(fCurrentEntry>=fNEvts) continue;
+        const ULong64_t current = fCurrentEntry.load(std::memory_order_relaxed);
+        if(current==0) continue;
+        if(current>=fNEvts) continue;
 
-        Int_t Step = (Int_t)(((Double_t)fCurrentEntry)/(((Double_t)fNEvts)/20.));
+        Int_t Step = (Int_t)(((Double_t)current)/(((Double_t)fNEvts)/20.));
 
-        Float_t Frac = ((Double_t)fCurrentEntry)/((Double_t)fNEvts);
+        Float_t Frac = ((Double_t)current)/((Double_t)fNEvts);
 
         clog<<"\rTotal "<<fNEvts<<" events |";
         for(int it=0 ; it<Step; it++)
@@ -106,7 +107,7 @@ void CXProgressBar::UpdateStatus()
         UInt_t TimeLeftInMin = (UInt_t)((TimeLeftTotSec - TimeLeftInHour*3600.)/60.);
         UInt_t TimeLeftInSec = (UInt_t)(TimeLeftTotSec - TimeLeftInHour*3600. - TimeLeftInMin*60.);
 
-        Float_t Rate = ((Float_t)(fCurrentEntry))/((Float_t)(Time));
+        Float_t Rate = ((Float_t)(current))/((Float_t)(Time));
 
         if(isnan(Rate) || isinf(Rate)) Rate=0.;
 

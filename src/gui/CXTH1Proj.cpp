@@ -31,6 +31,7 @@
  *    knowledge of the CeCILL-B license and that you accept its terms.          *
  ********************************************************************************/
 
+#include <memory>
 #include "CXTH1Proj.h"
 
 #include <array>
@@ -92,11 +93,22 @@ CXTH1Proj::CXTH1Proj()
 
 CXTH1Proj::~CXTH1Proj()
 {
+    // Disconnect the slots made in SetCurrentPad(): the pad and its canvas would otherwise call a deleted object
+    if(fCurrentPad) {
+        TQObject::Disconnect(fCurrentPad, nullptr, this, nullptr);
+        if(fCurrentPad->GetCanvas()) TQObject::Disconnect(fCurrentPad->GetCanvas(), nullptr, this, nullptr);
+    }
+
+    // Drawn objects carry kMustCleanup: deleting them also removes them from their pads
+    for(auto *proj : fProjection) delete proj;
     delete fListOfGates;
+    delete fGateVirtualBox;
+    delete fGGHist;
 }
 
 void CXTH1Proj::UpdateProjection(Int_t Axis)
 {
+    if(fGGHist == nullptr || fCurrentPad == nullptr) return;
     if(fGGHist->GetXaxis()->GetNbins() != fGGHist->GetYaxis()->GetNbins()) {
         gbash_color->WarningMessage("X and Y axis needs to have the same number of bins for GG projections");
         //        return;
@@ -106,7 +118,7 @@ void CXTH1Proj::UpdateProjection(Int_t Axis)
         GetXaxis()->SetTitle("Energy (keV) [X axis]");
         TH1 *projtmp = fGGHist->ProjectionX();
         SetBins(projtmp->GetXaxis()->GetNbins(),projtmp->GetXaxis()->GetXmin(),projtmp->GetXaxis()->GetXmax());
-        for(int i=0 ; i<projtmp->GetNbinsX() ; i++)
+        for(int i=0 ; i<=projtmp->GetNbinsX()+1 ; i++) // under/overflow and all the bins
             SetBinContent(i,projtmp->GetBinContent(i));
         delete projtmp;
     }
@@ -115,7 +127,7 @@ void CXTH1Proj::UpdateProjection(Int_t Axis)
         GetXaxis()->SetTitle("Energy (keV) [Y axis]");
         TH1 *projtmp = fGGHist->ProjectionY();
         SetBins(projtmp->GetXaxis()->GetNbins(),projtmp->GetXaxis()->GetXmin(),projtmp->GetXaxis()->GetXmax());
-        for(int i=0 ; i<projtmp->GetNbinsX() ; i++)
+        for(int i=0 ; i<=projtmp->GetNbinsX()+1 ; i++) // under/overflow and all the bins
             SetBinContent(i,projtmp->GetBinContent(i));
         delete projtmp;
     }
@@ -221,6 +233,8 @@ void CXTH1Proj::Project(Bool_t FixRange, int _rebin_value)
 {
     if(!fprojok) return;
     fprojok = false;
+    // re-enable projections on every return path
+    struct ProjGuard { Bool_t &ok; ~ProjGuard() { ok = true; } } projguard{fprojok};
 
     if( fCurrentProjPad >= fProjPad.size() ) {
         gbash_color->WarningMessage(Form("Trying to access to proj pad number %d while size is %ld",fCurrentProjPad, fProjPad.size() ) );
@@ -369,7 +383,7 @@ void CXTH1Proj::HandleMovement(Int_t EventType, Int_t EventX, Int_t EventY, TObj
     if(gROOT->GetSelectedPad()) {
         TString PadName = gROOT->GetSelectedPad()->GetName();
         if((PadName.BeginsWith("GxG") || PadName.BeginsWith("Rad")) && PadName.CountChar('_') == 2) {
-            TObjArray *arr = PadName.Tokenize("_");
+            std::unique_ptr<TObjArray> arr(PadName.Tokenize("_"));
             int padnum = atoi(arr->Last()->GetName());
             if(padnum>1 && (padnum-2)<fProjPad.size() ) {
                 fCurrentProjPad = padnum-2;
@@ -450,8 +464,9 @@ void CXTH1Proj::HandleMovement(Int_t EventType, Int_t EventX, Int_t EventY, TObj
         xmin = xinit;
         xmax = xinit;
 
-        dynamic_cast<TPadPainter*>(gPad->GetPainter())->DrawBox(xinit,yinit,xinit,yinit, TVirtualPadPainter::kHollow);
+        gPad->GetPainter()->DrawBox(xinit,yinit,xinit,yinit, TVirtualPadPainter::kHollow);
 
+        delete fGateVirtualBox; // left over if the button was released outside the canvas
         fGateVirtualBox = new TBox(xinit, yinit, xinit, yinit);
         Int_t ci;
         if(fAddNewBacground)
@@ -494,7 +509,7 @@ void CXTH1Proj::HandleMovement(Int_t EventType, Int_t EventX, Int_t EventY, TObj
         gPad->GetPainter()->SetFillStyle(kFDotted1);
         gPad->GetPainter()->SetFillColor(kRed);
 
-        dynamic_cast<TPadPainter*>(gPad->GetPainter())->DrawBox(xinit,yinit,oldx,oldy, TVirtualPadPainter::kHollow);
+        gPad->GetPainter()->DrawBox(xinit,yinit,oldx,oldy, TVirtualPadPainter::kHollow);
         oldx = gPad->AbsPixeltoX(gPad->GetCanvas()->GetEventX());
         oldy = gPad->AbsPixeltoY(gPad->GetCanvas()->GetEventY());
 

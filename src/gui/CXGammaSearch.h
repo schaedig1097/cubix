@@ -103,10 +103,15 @@ private:
 
     std::vector < std::vector < GammaTransition > > fListOfGoodGammas;
 
+    Bool_t fSearchRunning = false;  // a search is running (it calls gSystem->ProcessEvents)
+    Bool_t fCloseRequested = false; // window closed during a search: close once it returns
+
 public:
 
     CXGammaSearch(const TGWindow *p, const TGWindow *main, UInt_t w, UInt_t h, CXMainWindow *mwin);
     virtual ~CXGammaSearch();
+
+    void CloseWindow() override;
 
     void HandleButtons();
 

@@ -34,6 +34,7 @@
 #ifndef CXProgressBar_H
 #define CXProgressBar_H
 
+#include <atomic>
 #include <iostream>
 #include <thread>
 
@@ -48,24 +49,27 @@ protected:
 private:
     TStopwatch *fWatch;
     ULong64_t fNEvts;
-    ULong64_t fCurrentEntry;
+    std::atomic<ULong64_t> fCurrentEntry; // read by the printing thread
 
     int frefreshtime_in_msec = 200;
     std::thread print_thread;
 
-    bool fdo_stop=false;
+    std::atomic<bool> fdo_stop{false};
 
 public:
     CXProgressBar(ULong64_t Nevts=0);
     virtual ~CXProgressBar();
     void SetN(ULong64_t _nevts){fNEvts = _nevts;}
 
+    CXProgressBar(const CXProgressBar&) = delete;
+    CXProgressBar& operator=(const CXProgressBar&) = delete;
+
     CXProgressBar &operator++(){
-        fCurrentEntry++;
+        fCurrentEntry.fetch_add(1, std::memory_order_relaxed);
         return *this;
     }
     CXProgressBar& operator+=(ULong64_t n) {
-        fCurrentEntry += n;
+        fCurrentEntry.fetch_add(n, std::memory_order_relaxed);
         return *this;
     }
     CXProgressBar &operator++(int) {

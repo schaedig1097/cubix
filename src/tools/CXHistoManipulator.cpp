@@ -53,6 +53,7 @@
 #include "TCanvas.h"
 #include "TMultiGraph.h"
 #include "TObjString.h"
+#include <iostream>
 
 
 using namespace std;
@@ -66,6 +67,7 @@ CXHistoManipulator::CXHistoManipulator(void)
     //Default constructor
     init();
     gHistoManipulator = this;
+    kVisDebug = kFALSE;
     fVDCanvas = 0;
 }
 
@@ -300,7 +302,7 @@ TH1* CXHistoManipulator::ScaleHisto(TH1* hh, TF1* fx, TF1* fy, Int_t nx, Int_t n
                 Int_t nmax = (Int_t)hh->GetBinContent(xx);
                 for (int i = 0; i < nmax; i++) {
                     abs  = alea->Uniform(bmin, bmax);
-                    Double_t resx = fx->Eval(abs);
+                    Double_t resx = fx ? fx->Eval(abs) : abs;
                     gg->Fill(resx, Xbin_width_corr);
                     //cout << resx << "  " << Xbin_width_corr << endl;
                 }
@@ -567,7 +569,8 @@ TH1*  CXHistoManipulator::CumulatedHisto(TH1* hh, TString direction, Int_t bmin,
     }
     if (hh->GetDimension() == 1) {
         if (bmin < 1) bmin = 1;
-        if (bmax < 1) bmax = hh->GetNbinsX();
+        if (bmax < 1 || bmax > hh->GetNbinsX()) bmax = hh->GetNbinsX();
+        if (bmin > bmax) bmin = bmax;
         TString hname;
         hname.Form("%s_cumulated", hh->GetName());
         TH1* clone = (TH1*)hh->Clone(hname.Data());
@@ -954,6 +957,8 @@ void CXHistoManipulator::DefinePattern(TAxis* ax, TString title, TString label)
             ax->SetTitleSize(((TObjString*)tok->At(1))->GetString().Atof());
             ax->SetTitleOffset(((TObjString*)tok->At(2))->GetString().Atof());
         }
+        delete tok;
+        tok = nullptr;
     }
 
     if (!label.IsNull()) {
@@ -1017,8 +1022,9 @@ void CXHistoManipulator::DefineStyle(TObject* ob, TString line, TString marker)
 {
     //-------------------------------------------------
 
-    DefineLineStyle((TAttLine*)ob, line);
-    DefineMarkerStyle((TAttMarker*)ob, marker);
+    // TAttLine/TAttMarker are secondary bases of TH1, TGraph, ...: a C-style cast from TObject* points at the wrong sub-object
+    if (auto *att = dynamic_cast<TAttLine*>(ob)) DefineLineStyle(att, line);
+    if (auto *att = dynamic_cast<TAttMarker*>(ob)) DefineMarkerStyle(att, marker);
 
 }
 
@@ -1308,6 +1314,12 @@ void CXHistoManipulator::RescaleX(TH1* hist1, TH1* hist2, TF1* scale_func, Int_t
     } else {
         cum1 = CumulatedHisto(hist1, direction, -1, -1, "max");
         cum2 = CumulatedHisto(hist2, direction, -1, -1, "max");
+    }
+    if (!cum1 || !cum2) {
+        Error("RescaleX", "could not build the cumulative histograms");
+        delete cum1;
+        delete cum2;
+        return;
     }
     if (kVisDebug) {
         fVDCanvas->cd(2);

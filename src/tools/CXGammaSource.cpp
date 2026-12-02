@@ -31,6 +31,7 @@
  *    knowledge of the CeCILL-B license and that you accept its terms.          *
  ********************************************************************************/
 
+#include <memory>
 #include "CXGammaSource.h"
 
 #include <fstream>
@@ -54,10 +55,9 @@ CXGammaSource::CXGammaSource(const char *name) : TNamed(name,name)
             Buffer = line;
             if(Buffer.BeginsWith("#") || Buffer.BeginsWith("A")) continue;
             Buffer.ReplaceAll("\t"," ");
-            TObjArray *arr = Buffer.Tokenize(" ");
+            std::unique_ptr<TObjArray> arr(Buffer.Tokenize(" "));
             if(arr->GetEntries() != 6) {
                 continue;
-                delete arr;
             }
             CXGammaSourceDecay decay;
             decay.DecayMode = arr->At(0)->GetName();
@@ -79,7 +79,6 @@ CXGammaSource::CXGammaSource(const char *name) : TNamed(name,name)
             decay.intensity.set_info(tkn::tkproperty::kKnown);
             decay.intensity.set_type("I");
             fdecays.push_back(decay);
-            delete arr;
         }
         fis_known = true;
         fis_source = true;
@@ -97,10 +96,9 @@ CXGammaSource::CXGammaSource(const char *name) : TNamed(name,name)
                 Buffer = line;
                 if(Buffer.BeginsWith("#")) continue;
                 Buffer.ReplaceAll("\t"," ");
-                TObjArray *arr = Buffer.Tokenize(" ");
+                std::unique_ptr<TObjArray> arr(Buffer.Tokenize(" "));
                 if(arr->GetEntries() == 0) {
                     continue;
-                    delete arr;
                 }
                 CXGammaSourceDecay decay;
                 TString textline = (TString)arr->First()->GetName();
@@ -112,7 +110,6 @@ CXGammaSource::CXGammaSource(const char *name) : TNamed(name,name)
                 decay.energy.set(ener,"keV");
                 decay.energy.set_error(0.);
                 fdecays.push_back(decay);
-                delete arr;
             }
             fis_known = true;
             fis_source = false;

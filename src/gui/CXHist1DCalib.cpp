@@ -33,6 +33,7 @@
 
 #include "CXHist1DCalib.h"
 
+#include <memory>
 #include <iostream>
 #include <iomanip>
 
@@ -310,6 +311,11 @@ void CXHist1DCalib::UpdateSources()
             if(manualvalue.IsFloat()) {
                 double val = manualvalue.Atof();
 
+                if(fEnergies.empty()) {
+                    gbash_color->WarningMessage("Error in manually removed energy: no transition defined yet");
+                    err=true;
+                    continue;
+                }
                 // remove the clostest value if diff lower than 1 keV
                 int index=0;
                 double closest = fEnergies.at(index).first;
@@ -366,7 +372,7 @@ void CXHist1DCalib::UpdateSources()
     }
     delete arr;
 
-    if(fERef>0.) {
+    if(fERef>0. && !fEnergies.empty()) {
         // define the ref peak at the closest one to the given value
         double closest = fEnergies.front().first;
         double diff = abs(closest-fERef);
@@ -397,7 +403,7 @@ void CXHist1DCalib::UpdateSources()
         return a.first < b.first;
     });
 
-    if(fERef==0.) fERef = fEnergies.back().first;
+    if(fERef==0. && !fEnergies.empty()) fERef = fEnergies.back().first;
 
     if(fEnergies.size() && fERef>0. && fVerboseLevel->GetNumber()!=0) {
         gbash_color->InfoMessage(Form("Reference energy for printouts: %.3f keV",fERef));
@@ -488,7 +494,9 @@ void CXHist1DCalib::Calibrate2D(TH2 *hist)
 
     for(int i=1 ; i<=hist->GetNbinsY() ; i++) {
 
-        TH1 *proj = hist->ProjectionX("_px",i,i);
+        // the calibration copies the data: the projection is freed at the end of each iteration
+        std::unique_ptr<TH1> projOwner(hist->ProjectionX("_px",i,i));
+        TH1 *proj = projOwner.get();
 
         bool ok = CheckFitProperties(proj);
 
@@ -532,14 +540,9 @@ void CXHist1DCalib::Calibrate2D(TH2 *hist)
         fCalib2DCanvas->cd();
     }
     else {
-        if(fCalib2DCanvas) {
-            for(int i=0 ; i<gROOT->GetListOfCanvases()->GetEntries() ; i++) {
-                if(((TString)gROOT->GetListOfCanvases()->At(i)->GetTitle()).EqualTo("Calibration 2D Results")) {
-                    gROOT->GetListOfCanvases()->RemoveAt(i);
-                    i--;
-                }
-            }
-        }
+        // window closed by the user: the TCanvas survives without imp, free it
+        delete fCalib2DCanvas;
+        fCalib2DCanvas = nullptr;
         fCalib2DCanvas = new TCanvas("Calibration2DResults","Calibration 2D Results");
     }
     fCalib2DGraph->Draw("ape");
@@ -559,6 +562,11 @@ void CXHist1DCalib::Calibrate()
     CleanCalib();
 
     TH1 *hist = fMainWindow->GetCanvas()->FindHisto(fMainWindow->GetCanvas());
+
+    if(hist == nullptr) {
+        gbash_color->WarningMessage("No histogram found in the current canvas, ignored");
+        return;
+    }
 
     if(hist->GetDimension()==2) {
         Calibrate2D(dynamic_cast<TH2*>(hist));
@@ -682,14 +690,9 @@ void CXHist1DCalib::Calibrate()
             fCalibCanvas->cd();
         }
         else {
-            if(fCalibCanvas) {
-                for(int i=0 ; i<gROOT->GetListOfCanvases()->GetEntries() ; i++) {
-                    if(((TString)gROOT->GetListOfCanvases()->At(i)->GetTitle()).EqualTo("Calibration Results")) {
-                        gROOT->GetListOfCanvases()->RemoveAt(i);
-                        i--;
-                    }
-                }
-            }
+            // window closed by the user: the TCanvas survives without imp, free it
+            delete fCalibCanvas;
+            fCalibCanvas = nullptr;
             fCalibCanvas = new TCanvas("CalibrationResults","Calibration Results");
             fCalibCanvas->Divide(1,2,0.0001,0.0001);
         }
@@ -815,14 +818,9 @@ void CXHist1DCalib::BuildFWHMGraph()
     if(FitResults.size()>1) {
         if(fFWHMCanvas && fFWHMCanvas->GetCanvasImp()) fFWHMCanvas->cd();
         else {
-            if(fFWHMCanvas) {
-                for(int i=0 ; i<gROOT->GetListOfCanvases()->GetEntries() ; i++) {
-                    if(((TString)gROOT->GetListOfCanvases()->At(i)->GetTitle()).EqualTo("FWHM fit")) {
-                        gROOT->GetListOfCanvases()->RemoveAt(i);
-                        i--;
-                    }
-                }
-            }
+            // window closed by the user: the TCanvas survives without imp, free it
+            delete fFWHMCanvas;
+            fFWHMCanvas = nullptr;
             fFWHMCanvas = new TCanvas("FWHM","FWHM fit");
         }
         fRecalEnergy->fFWHMGraph->Draw("ape");
@@ -873,16 +871,16 @@ void CXHist1DCalib::FWHMCalib()
 
     if(!r->IsValid()) {
         gbash_color->WarningMessage("Warning: Fit failed");
-        delete gROOT->FindObject("FWHMConfidence95");
+        delete fFWHMConfidenceIntervall;
         fFWHMConfidenceIntervall = nullptr;
     }
     else {
-        delete gROOT->FindObjectAny("FWHMConfidence95");
+        delete fFWHMConfidenceIntervall;
         fFWHMConfidenceIntervall = new TH1D("FWHMConfidence95","FWHM 0.95 confidence band", 10000, 0, 10000);
         (TVirtualFitter::GetFitter())->GetConfidenceIntervals(fFWHMConfidenceIntervall);
         fFWHMConfidenceIntervall->SetLineWidth(0);
         fFWHMConfidenceIntervall->SetFillColor(kBlue);
-        if(gPad->GetCanvas()->SupportAlpha()) {
+        if(gPad && gPad->GetCanvas() && gPad->GetCanvas()->SupportAlpha()) {
             fFWHMConfidenceIntervall->SetFillColorAlpha(kBlue,0.1);
             fFWHMConfidenceIntervall->SetFillStyle(1001);
         }
@@ -897,14 +895,9 @@ void CXHist1DCalib::FWHMCalib()
 
     if(fFWHMCanvas && fFWHMCanvas->GetCanvasImp()) fFWHMCanvas->cd();
     else {
-        if(fFWHMCanvas) {
-            for(int i=0 ; i<gROOT->GetListOfCanvases()->GetEntries() ; i++) {
-                if(((TString)gROOT->GetListOfCanvases()->At(i)->GetTitle()).EqualTo("FWHM fit")) {
-                    gROOT->GetListOfCanvases()->RemoveAt(i);
-                    i--;
-                }
-            }
-        }
+        // window closed by the user: the TCanvas survives without imp, free it
+        delete fFWHMCanvas;
+        fFWHMCanvas = nullptr;
         fFWHMCanvas = new TCanvas("FWHM","FWHM fit");
     }
     fFWHMGraph->Draw("ape");
@@ -935,21 +928,29 @@ void CXHist1DCalib::ApplyCalibration(TH1 *_hist, TF1 *_func)
 
     auto xmin = 0.;
     auto xmax = (int)_func->Eval(_hist->GetXaxis()->GetXmax());
+    if(xmax <= 0) {
+        gbash_color->WarningMessage("Calibrated range is empty (calibration evaluates to <= 0 at the histogram's upper edge)");
+        return;
+    }
     int nbins = ((int)(_hist->GetNbinsX()/xmax+0.5))*xmax;
+    if(nbins < 1) nbins = xmax;
 
-    TH1D *calibrated_histo = (TH1D*) _hist->Clone();
+    TH1 *calibrated_histo = dynamic_cast<TH1*>(_hist->Clone());
+    if(!calibrated_histo) return;
     calibrated_histo->Reset();
     calibrated_histo->SetBins(nbins,xmin,xmax);
     calibrated_histo->SetNameTitle(Form("%s_calib",_hist->GetName()),Form("%s calibrated",_hist->GetTitle()));
     calibrated_histo->GetXaxis()->SetTitle("Energy (keV)");
+    calibrated_histo->SetBit(kCanDelete); // owned by the pad it is drawn in
 
-    TRandom3 *r = new TRandom3(0);
-    for(int i=1 ; i<=nbins ; i++) {
+    TRandom3 r(0);
+    // loop over the bins of the source histogram (not the calibrated one)
+    for(int i=1 ; i<=_hist->GetNbinsX() ; i++) {
         auto N = _hist->GetBinContent(i);
         auto width = _hist->GetBinWidth(i);
         auto val = _hist->GetBinLowEdge(i);
         for(Long64_t j=0 ; j<N ; j++) {
-            auto cal = _func->Eval(val+r->Rndm()*width);
+            auto cal = _func->Eval(val+r.Rndm()*width);
             calibrated_histo->Fill(cal);
         }
     }
@@ -1055,6 +1056,12 @@ void CXHist1DCalib::SaveFWHM()
 
     if(!workspace) {
         glog << error << "No Workspace named: " << WSName << do_endl;
+        return;
+    }
+
+    // the graph may have been deleted since the fit (window closed, calibration redone)
+    if(!CXMainWindow::IsDrawn(fFWHMGraph)) {
+        glog << error << "The fitted FWHM graph is no longer displayed, please redo the fit before saving" << do_endl;
         return;
     }
 
