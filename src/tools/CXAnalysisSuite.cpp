@@ -1,0 +1,1282 @@
+/********************************************************************************
+ *   Analysis suite: see CXAnalysisSuite.h                                      *
+ *                                                                              *
+ *   This software is governed by the CeCILL-B license under French law.       *
+ ********************************************************************************/
+
+#include "CXAnalysisSuite.h"
+#include "CXNRFKinematics.h"
+
+#ifdef CX_JSON_FROM_TKN
+#include "json.hpp"
+#else
+#include <nlohmann/json.hpp>
+#endif
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+#include <fstream>
+#include <map>
+#include <regex>
+#include <set>
+#include <sstream>
+
+#include "TDirectory.h"
+#include "TFile.h"
+#include "TGraph.h"
+#include "TH1.h"
+#include "TKey.h"
+#include "TMath.h"
+#include "TSystem.h"
+
+#include "tkmanager.h"
+#include "tklevel_scheme.h"
+#include "tknucleus.h"
+
+using json = nlohmann::json;
+using namespace std;
+
+namespace
+{
+    const int kFormatVersion = 1;
+
+    string ToUpper(string s)
+    {
+        transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return toupper(c); });
+        return s;
+    }
+
+    // ------------------------------------------------------------------ JSON conversions
+
+    json ToJSON(const CXFitSettings &s)
+    {
+        return json{{"use_lt", s.use_lt},
+                    {"fix_lt", s.fix_lt},
+                    {"link_lt", s.link_lt},
+                    {"use_rt", s.use_rt},
+                    {"fix_rt", s.fix_rt},
+                    {"link_rt", s.link_rt},
+                    {"fix_fwhm", s.fix_fwhm},
+                    {"link_fwhm", s.link_fwhm},
+                    {"fwhm_from_ws", s.fwhm_from_ws},
+                    {"fwhm_sigma", s.fwhm_sigma},
+                    {"fwhm", {s.fwhm[0], s.fwhm[1], s.fwhm[2]}},
+                    {"lt", {s.lt[0], s.lt[1], s.lt[2]}},
+                    {"rt", {s.rt[0], s.rt[1], s.rt[2]}},
+                    {"fix_mean", s.fix_mean},
+                    {"fix_ampli", s.fix_ampli},
+                    {"bkg_step", s.bkg_step},
+                    {"bkg_pol1", s.bkg_pol1},
+                    {"bkg_exp", s.bkg_exp},
+                    {"fit_options", s.fit_options},
+                    {"minimizer", s.minimizer},
+                    {"algorithm", s.algorithm},
+                    {"tolerance", s.tolerance}};
+    }
+
+    void Get3(const json &j, const char *key, double *v)
+    {
+        if (j.contains(key) && j[key].is_array() && j[key].size() == 3)
+            for (int i = 0; i < 3; i++) v[i] = j[key][i].get<double>();
+    }
+
+    CXFitSettings SettingsFromJSON(const json &j)
+    {
+        CXFitSettings s;
+        s.use_lt       = j.value("use_lt", s.use_lt);
+        s.fix_lt       = j.value("fix_lt", s.fix_lt);
+        s.link_lt      = j.value("link_lt", s.link_lt);
+        s.use_rt       = j.value("use_rt", s.use_rt);
+        s.fix_rt       = j.value("fix_rt", s.fix_rt);
+        s.link_rt      = j.value("link_rt", s.link_rt);
+        s.fix_fwhm     = j.value("fix_fwhm", s.fix_fwhm);
+        s.link_fwhm    = j.value("link_fwhm", s.link_fwhm);
+        s.fwhm_from_ws = j.value("fwhm_from_ws", s.fwhm_from_ws);
+        s.fwhm_sigma   = j.value("fwhm_sigma", s.fwhm_sigma);
+        Get3(j, "fwhm", s.fwhm);
+        Get3(j, "lt", s.lt);
+        Get3(j, "rt", s.rt);
+        s.fix_mean    = j.value("fix_mean", s.fix_mean);
+        s.fix_ampli   = j.value("fix_ampli", s.fix_ampli);
+        s.bkg_step    = j.value("bkg_step", s.bkg_step);
+        s.bkg_pol1    = j.value("bkg_pol1", s.bkg_pol1);
+        s.bkg_exp     = j.value("bkg_exp", s.bkg_exp);
+        s.fit_options = j.value("fit_options", s.fit_options);
+        s.minimizer   = j.value("minimizer", s.minimizer);
+        s.algorithm   = j.value("algorithm", s.algorithm);
+        s.tolerance   = j.value("tolerance", s.tolerance);
+        return s;
+    }
+
+    json ToJSON(const CXPeakResult &p)
+    {
+        return json{{"seed", p.seed},
+                    {"mean_fixed", p.mean_fixed},
+                    {"centroid", p.centroid},
+                    {"centroid_err", p.centroid_err},
+                    {"amplitude", p.amplitude},
+                    {"amplitude_err", p.amplitude_err},
+                    {"fwhm", p.fwhm},
+                    {"fwhm_err", p.fwhm_err},
+                    {"fwhm_real", p.fwhm_real},
+                    {"fwhm_real_err", p.fwhm_real_err},
+                    {"left_tail", p.left_tail},
+                    {"right_tail", p.right_tail},
+                    {"area", p.area},
+                    {"area_err", p.area_err},
+                    {"area_eff", p.area_eff},
+                    {"area_eff_err", p.area_eff_err}};
+    }
+
+    CXPeakResult PeakFromJSON(const json &j)
+    {
+        CXPeakResult p;
+        p.seed          = j.value("seed", 0.);
+        p.mean_fixed    = j.value("mean_fixed", false);
+        p.centroid      = j.value("centroid", 0.);
+        p.centroid_err  = j.value("centroid_err", 0.);
+        p.amplitude     = j.value("amplitude", 0.);
+        p.amplitude_err = j.value("amplitude_err", 0.);
+        p.fwhm          = j.value("fwhm", 0.);
+        p.fwhm_err      = j.value("fwhm_err", 0.);
+        p.fwhm_real     = j.value("fwhm_real", 0.);
+        p.fwhm_real_err = j.value("fwhm_real_err", 0.);
+        p.left_tail     = j.value("left_tail", 0.);
+        p.right_tail    = j.value("right_tail", 0.);
+        p.area          = j.value("area", 0.);
+        p.area_err      = j.value("area_err", 0.);
+        p.area_eff      = j.value("area_eff", 0.);
+        p.area_eff_err  = j.value("area_eff_err", 0.);
+        return p;
+    }
+
+    json ToJSON(const CXFitRecord &f)
+    {
+        json peaks = json::array();
+        for (auto &p : f.peaks) peaks.push_back(ToJSON(p));
+        return json{{"range", {f.range_min, f.range_max}},
+                    {"bind_fwhm", f.bind_fwhm},
+                    {"bind_lt", f.bind_lt},
+                    {"bind_rt", f.bind_rt},
+                    {"valid", f.valid},
+                    {"chi2", f.chi2},
+                    {"ndf", f.ndf},
+                    {"pvalue", f.pvalue},
+                    {"params", f.params},
+                    {"param_errors", f.param_errors},
+                    {"settings", ToJSON(f.settings)},
+                    {"workspace", f.workspace},
+                    {"peaks", peaks}};
+    }
+
+    CXFitRecord FitFromJSON(const json &j)
+    {
+        CXFitRecord f;
+        if (j.contains("range") && j["range"].size() == 2)
+        {
+            f.range_min = j["range"][0].get<double>();
+            f.range_max = j["range"][1].get<double>();
+        }
+        f.bind_fwhm = j.value("bind_fwhm", false);
+        f.bind_lt   = j.value("bind_lt", false);
+        f.bind_rt   = j.value("bind_rt", false);
+        f.valid     = j.value("valid", false);
+        f.chi2      = j.value("chi2", 0.);
+        f.ndf       = j.value("ndf", 0.);
+        f.pvalue    = j.value("pvalue", 0.);
+        if (j.contains("params")) f.params = j["params"].get<vector<double>>();
+        if (j.contains("param_errors")) f.param_errors = j["param_errors"].get<vector<double>>();
+        if (j.contains("settings")) f.settings = SettingsFromJSON(j["settings"]);
+        f.workspace = j.value("workspace", string());
+        if (j.contains("peaks"))
+            for (auto &p : j["peaks"]) f.peaks.push_back(PeakFromJSON(p));
+        return f;
+    }
+} // namespace
+
+// ====================================================================== creation / IO
+
+string CXAnalysisSuite::Now()
+{
+    time_t t = time(nullptr);
+    char buf[64];
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", localtime(&t));
+    return buf;
+}
+
+double CXAnalysisSuite::MassToU(double mass_keV) { return mass_keV / CXNRF::kAtomicMassUnit_keV; }
+double CXAnalysisSuite::MassFromU(double mass_u) { return mass_u * CXNRF::kAtomicMassUnit_keV; }
+
+vector<CXENSDFLevel> CXAnalysisSuite::GetENSDFLevels(const string &nucleus)
+{
+    vector<CXENSDFLevel> levels;
+    if (gmanager == nullptr || !gmanager->known_nucleus(tkn::tkstring(nucleus.c_str()))) return levels;
+    auto nuc = gmanager->get_nucleus(tkn::tkstring(nucleus.c_str()));
+    if (!nuc) return levels;
+    auto scheme = nuc->get_level_scheme();
+    if (!scheme) return levels;
+
+    // dataset ids are global: select the adopted dataset by its name
+    for (auto &d : scheme->get_datasets())
+        if (d.second && tkn::tkstring(d.second->get_name()).contains("ADOPTED LEVELS"))
+        {
+            scheme->select_dataset(d.first);
+            break;
+        }
+
+    for (auto &l : scheme->get_levels())
+    {
+        if (!l || l->is_energy_offset()) continue;
+        CXENSDFLevel e;
+        e.energy     = l->get_energy();
+        auto m       = l->get_energy_measure();
+        e.energy_err = m ? m->get_error() : 0.;
+        if (!std::isfinite(e.energy_err) || e.energy_err < 0.) e.energy_err = 0.;
+        e.jpi       = l->get_spin_parity_str().data();
+        if (e.jpi == "?") e.jpi.clear();
+        e.uncertain = l->is_uncertain();
+        if (std::isfinite(e.energy)) levels.push_back(e);
+    }
+    sort(levels.begin(), levels.end(), [](const CXENSDFLevel &a, const CXENSDFLevel &b) { return a.energy < b.energy; });
+    return levels;
+}
+
+double CXAnalysisSuite::NuclearMassFromSymbol(const string &nucleus, bool &from_db)
+{
+    from_db = false;
+    // mass number from the leading digits (70Ge)
+    int A = 0;
+    size_t i = 0;
+    while (i < nucleus.size() && isdigit((unsigned char)nucleus[i])) A = 10 * A + (nucleus[i++] - '0');
+    if (A <= 0) return 0.;
+
+    double mass = A * CXNRF::kAtomicMassUnit_keV;
+    // the tknucleus constructor does not handle unknown nuclei: ask the manager first
+    if (gmanager == nullptr || !gmanager->known_nucleus(tkn::tkstring(nucleus.c_str()))) return mass;
+    auto nuc = gmanager->get_nucleus(tkn::tkstring(nucleus.c_str()));
+    if (nuc && nuc->get_a() == A)
+    {
+        double excess = nuc->get_mass_excess();
+        if (std::isfinite(excess))
+        {
+            // atomic mass minus the electrons (their binding energy is negligible here)
+            mass    = A * CXNRF::kAtomicMassUnit_keV + excess - nuc->get_z() * CXNRF::kElectronMass_keV;
+            from_db = true;
+        }
+    }
+    return mass;
+}
+
+CXAnalysisSuite *CXAnalysisSuite::Create(const string &parent, const string &name, const string &nucleus, double mass,
+                                         string &error)
+{
+    if (name.empty())
+    {
+        error = "empty suite name";
+        return nullptr;
+    }
+    string dir = parent + "/" + name;
+    if (!gSystem->AccessPathName((dir + "/suite.json").c_str()))
+    {
+        error = "a suite already exists in " + dir;
+        return nullptr;
+    }
+    if (gSystem->mkdir(dir.c_str(), true) != 0 && gSystem->AccessPathName(dir.c_str()))
+    {
+        error = "cannot create the folder " + dir;
+        return nullptr;
+    }
+
+    auto *suite       = new CXAnalysisSuite;
+    suite->fName      = name;
+    suite->fDirectory = dir;
+    suite->fNucleus   = nucleus;
+    suite->fMass      = mass;
+    suite->fCreated   = Now();
+
+    // the ground state is always there
+    auto &gs = suite->AddLevel(0., "");
+    gs.notes = "ground state";
+    suite->AddCommonBackgroundLines();
+
+    if (!suite->Save(error))
+    {
+        delete suite;
+        return nullptr;
+    }
+    return suite;
+}
+
+CXAnalysisSuite *CXAnalysisSuite::Open(const string &path, string &error)
+{
+    string file = path;
+    Long_t id, flags, modtime;
+    Long64_t size;
+    if (gSystem->GetPathInfo(path.c_str(), &id, &size, &flags, &modtime) == 0 && (flags & 2)) file = path + "/suite.json";
+
+    ifstream in(file);
+    if (!in)
+    {
+        error = "cannot read " + file;
+        return nullptr;
+    }
+
+    json j;
+    try
+    {
+        in >> j;
+    } catch (const exception &e)
+    {
+        error = string("invalid JSON in ") + file + ": " + e.what();
+        return nullptr;
+    }
+
+    auto *s = new CXAnalysisSuite;
+    try
+    {
+        TString dir = gSystem->GetDirName(file.c_str());
+        if (!gSystem->IsAbsoluteFileName(dir)) dir = Form("%s/%s", gSystem->WorkingDirectory(), dir.Data());
+        dir.ReplaceAll("/./", "/");
+        if (dir.EndsWith("/.")) dir.Remove(dir.Length() - 2);
+        s->fDirectory = dir.Data();
+
+        s->fName    = j.value("name", string("suite"));
+        s->fNucleus = j.value("nucleus", string());
+        s->fMass    = j.value("mass_keV", 0.);
+        if (s->fMass <= 0.) s->fMass = MassFromU(j.value("mass_u", 0.));
+        s->fCreated = j.value("created", string());
+        s->fNotes   = j.value("notes", string());
+
+        if (j.contains("settings"))
+        {
+            auto &js                            = j["settings"];
+            s->fSettings.detector_field_regex = js.value("detector_field_regex", s->fSettings.detector_field_regex);
+            s->fSettings.detector_token_regex = js.value("detector_token_regex", s->fSettings.detector_token_regex);
+            s->fSettings.beam_energy_regex    = js.value("beam_energy_regex", s->fSettings.beam_energy_regex);
+            s->fSettings.beam_energy_unit     = js.value("beam_energy_unit_keV", s->fSettings.beam_energy_unit);
+            s->fSettings.match_tolerance      = js.value("match_tolerance_keV", s->fSettings.match_tolerance);
+            s->fSettings.marker_fit_halfwidth = js.value("marker_fit_halfwidth_keV", s->fSettings.marker_fit_halfwidth);
+            s->fSettings.apply_recoil         = js.value("apply_recoil", s->fSettings.apply_recoil);
+        }
+
+        for (auto &jr : j.value("runs", json::array()))
+        {
+            CXSuiteRun r;
+            r.id          = jr.value("id", -1);
+            r.name        = jr.value("name", string());
+            r.beam_energy = jr.value("beam_energy_keV", 0.);
+            r.beam_fwhm   = jr.value("beam_fwhm_keV", 0.);
+            if (jr.contains("files")) r.files = jr["files"].get<vector<string>>();
+            r.notes = jr.value("notes", string());
+            s->fRuns.push_back(r);
+        }
+        for (auto &jd : j.value("detectors", json::array()))
+        {
+            CXSuiteDetector d;
+            d.name     = jd.value("name", string());
+            d.theta    = jd.value("theta_deg", 90.);
+            d.phi      = jd.value("phi_deg", 0.);
+            d.distance = jd.value("distance_cm", 0.);
+            d.notes    = jd.value("notes", string());
+            s->fDetectors.push_back(d);
+        }
+        for (auto &jl : j.value("levels", json::array()))
+        {
+            CXSuiteLevel l;
+            l.id                   = jl.value("id", -1);
+            l.energy               = jl.value("energy_keV", 0.);
+            l.energy_err           = jl.value("energy_err_keV", 0.);
+            l.energy_mode          = jl.value("energy_mode", string("manual"));
+            l.energy_transition_id = jl.value("energy_transition", -1);
+            l.jpi                  = jl.value("jpi", string());
+            l.tentative            = jl.value("tentative", false);
+            l.notes                = jl.value("notes", string());
+            l.ensdf_energy         = jl.value("ensdf_energy_keV", -1.);
+            l.ensdf_energy_err     = jl.value("ensdf_energy_err_keV", 0.);
+            s->fLevels.push_back(l);
+        }
+        for (auto &jt : j.value("transitions", json::array()))
+        {
+            CXSuiteTransition t;
+            t.id                    = jt.value("id", -1);
+            t.from_level            = jt.value("from_level", -1);
+            t.to_level              = jt.value("to_level", -1);
+            t.energy_mode           = jt.value("energy_mode", string("average"));
+            t.energy_observation_id = jt.value("energy_observation", -1);
+            t.multipolarity         = jt.value("multipolarity", string());
+            t.notes                 = jt.value("notes", string());
+            s->fTransitions.push_back(t);
+        }
+        for (auto &jo : j.value("observations", json::array()))
+        {
+            CXSuiteObservation o;
+            o.id            = jo.value("id", -1);
+            o.transition_id = jo.value("transition", -1);
+            o.run_id        = jo.value("run", -1);
+            if (jo.contains("detectors")) o.detectors = jo["detectors"].get<vector<string>>();
+            o.peak_index = jo.value("peak_index", 0);
+            if (jo.contains("peak")) o.peak = PeakFromJSON(jo["peak"]);
+            if (jo.contains("fit")) o.fit = FitFromJSON(jo["fit"]);
+            o.hist_name        = jo.value("histogram", string());
+            o.file_path        = jo.value("file", string());
+            o.object_path      = jo.value("object_path", string());
+            o.date             = jo.value("date", string());
+            o.feeding_level_id = jo.value("feeding_level", -1);
+            o.peak_type        = jo.value("peak_type", string("full-energy"));
+            o.known_line_id    = jo.value("known_line", -1);
+            if (find(PeakTypes().begin(), PeakTypes().end(), o.peak_type) == PeakTypes().end()) o.peak_type = "other";
+            o.excluded         = jo.value("excluded", false);
+            o.notes            = jo.value("notes", string());
+            s->fObservations.push_back(o);
+        }
+        for (auto &jk : j.value("known_lines", json::array()))
+        {
+            CXSuiteKnownLine k;
+            k.id         = jk.value("id", -1);
+            k.name       = jk.value("name", string());
+            k.energy     = jk.value("energy_keV", 0.);
+            k.energy_err = jk.value("energy_err_keV", 0.);
+            k.kind       = jk.value("kind", string("background"));
+            k.notes      = jk.value("notes", string());
+            s->fKnownLines.push_back(k);
+        }
+    } catch (const exception &e)
+    {
+        error = string("unexpected content in ") + file + ": " + e.what();
+        delete s;
+        return nullptr;
+    }
+
+    for (auto &r : s->fRuns) s->fNextRunId = max(s->fNextRunId, r.id + 1);
+    for (auto &l : s->fLevels) s->fNextLevelId = max(s->fNextLevelId, l.id + 1);
+    for (auto &t : s->fTransitions) s->fNextTransitionId = max(s->fNextTransitionId, t.id + 1);
+    for (auto &o : s->fObservations) s->fNextObservationId = max(s->fNextObservationId, o.id + 1);
+    for (auto &k : s->fKnownLines) s->fNextKnownLineId = max(s->fNextKnownLineId, k.id + 1);
+
+    s->Recompute();
+    return s;
+}
+
+bool CXAnalysisSuite::Save(string &error) const
+{
+    json j;
+    j["format_version"] = kFormatVersion;
+    j["name"]           = fName;
+    j["nucleus"]        = fNucleus;
+    j["mass_keV"]       = fMass;
+    j["mass_u"]         = MassToU(fMass);
+    j["created"]        = fCreated;
+    j["modified"]       = Now();
+    j["notes"]          = fNotes;
+    j["frame"] = "beam along +z, phi = 0 along +x, theta = polar angle to +z (deg); energies in keV";
+
+    j["settings"] = json{{"detector_field_regex", fSettings.detector_field_regex},
+                         {"detector_token_regex", fSettings.detector_token_regex},
+                         {"beam_energy_regex", fSettings.beam_energy_regex},
+                         {"beam_energy_unit_keV", fSettings.beam_energy_unit},
+                         {"match_tolerance_keV", fSettings.match_tolerance},
+                         {"marker_fit_halfwidth_keV", fSettings.marker_fit_halfwidth},
+                         {"apply_recoil", fSettings.apply_recoil}};
+
+    json runs = json::array();
+    for (auto &r : fRuns)
+        runs.push_back(json{{"id", r.id},
+                            {"name", r.name},
+                            {"beam_energy_keV", r.beam_energy},
+                            {"beam_fwhm_keV", r.beam_fwhm},
+                            {"files", r.files},
+                            {"notes", r.notes}});
+    j["runs"] = runs;
+
+    json dets = json::array();
+    for (auto &d : fDetectors)
+        dets.push_back(json{{"name", d.name},
+                            {"theta_deg", d.theta},
+                            {"phi_deg", d.phi},
+                            {"distance_cm", d.distance},
+                            {"notes", d.notes}});
+    j["detectors"] = dets;
+
+    json levels = json::array();
+    for (auto &l : fLevels)
+    {
+        json jl{{"id", l.id},
+                {"energy_keV", l.energy},
+                {"energy_err_keV", l.energy_err},
+                {"energy_mode", l.energy_mode},
+                {"energy_transition", l.energy_transition_id},
+                {"jpi", l.jpi},
+                {"tentative", l.tentative},
+                {"notes", l.notes}};
+        if (l.ensdf_energy >= 0.)
+        {
+            jl["ensdf_energy_keV"]     = l.ensdf_energy;
+            jl["ensdf_energy_err_keV"] = l.ensdf_energy_err;
+        }
+        levels.push_back(jl);
+    }
+    j["levels"] = levels;
+
+    json trs = json::array();
+    for (auto &t : fTransitions)
+    {
+        json jt{{"id", t.id},
+                {"from_level", t.from_level},
+                {"to_level", t.to_level},
+                {"energy_mode", t.energy_mode},
+                {"energy_observation", t.energy_observation_id},
+                {"multipolarity", t.multipolarity},
+                {"notes", t.notes}};
+        // computed values, written for readability only
+        if (t.has_energy)
+            jt["computed"] = json{{"transition_energy_keV", t.energy},
+                                  {"transition_energy_err_keV", t.energy_err},
+                                  {"n_observations", t.n_used},
+                                  {"chi2r", t.chi2r}};
+        trs.push_back(jt);
+    }
+    j["transitions"] = trs;
+
+    json obs = json::array();
+    for (auto &o : fObservations)
+        obs.push_back(json{{"id", o.id},
+                           {"transition", o.transition_id},
+                           {"run", o.run_id},
+                           {"detectors", o.detectors},
+                           {"peak_index", o.peak_index},
+                           {"peak", ToJSON(o.peak)},
+                           {"fit", ToJSON(o.fit)},
+                           {"histogram", o.hist_name},
+                           {"file", o.file_path},
+                           {"object_path", o.object_path},
+                           {"date", o.date},
+                           {"feeding_level", o.feeding_level_id},
+                           {"peak_type", o.peak_type},
+                           {"known_line", o.known_line_id},
+                           {"excluded", o.excluded},
+                           {"notes", o.notes}});
+    j["observations"] = obs;
+
+    json lines = json::array();
+    for (auto &k : fKnownLines)
+        lines.push_back(json{{"id", k.id},
+                             {"name", k.name},
+                             {"energy_keV", k.energy},
+                             {"energy_err_keV", k.energy_err},
+                             {"kind", k.kind},
+                             {"notes", k.notes}});
+    j["known_lines"] = lines;
+
+    // write to a temporary file first: a crash while writing never corrupts the suite
+    string file = GetJSONFileName();
+    string tmp  = file + ".tmp";
+    {
+        ofstream out(tmp);
+        if (!out)
+        {
+            error = "cannot write " + tmp;
+            return false;
+        }
+        out << j.dump(2) << endl;
+        if (!out)
+        {
+            error = "error while writing " + tmp;
+            return false;
+        }
+    }
+    if (rename(tmp.c_str(), file.c_str()) != 0)
+    {
+        error = "cannot replace " + file;
+        return false;
+    }
+    return true;
+}
+
+// ====================================================================== look-ups
+
+CXSuiteRun *CXAnalysisSuite::GetRun(int id)
+{
+    for (auto &r : fRuns)
+        if (r.id == id) return &r;
+    return nullptr;
+}
+
+CXSuiteRun *CXAnalysisSuite::GetRunFromFile(const string &file)
+{
+    if (file.empty()) return nullptr;
+    for (auto &r : fRuns)
+        for (auto &f : r.files)
+            if (f == file) return &r;
+    return nullptr;
+}
+
+CXSuiteRun *CXAnalysisSuite::GetRunFromBeamEnergy(double e_keV, double tolerance)
+{
+    CXSuiteRun *best = nullptr;
+    for (auto &r : fRuns)
+        if (fabs(r.beam_energy - e_keV) <= tolerance && (!best || fabs(r.beam_energy - e_keV) < fabs(best->beam_energy - e_keV)))
+            best = &r;
+    return best;
+}
+
+CXSuiteDetector *CXAnalysisSuite::GetDetector(const string &name)
+{
+    string up = ToUpper(name);
+    for (auto &d : fDetectors)
+        if (ToUpper(d.name) == up) return &d;
+    return nullptr;
+}
+
+CXSuiteLevel *CXAnalysisSuite::GetLevel(int id)
+{
+    for (auto &l : fLevels)
+        if (l.id == id) return &l;
+    return nullptr;
+}
+
+CXSuiteTransition *CXAnalysisSuite::GetTransition(int id)
+{
+    for (auto &t : fTransitions)
+        if (t.id == id) return &t;
+    return nullptr;
+}
+
+CXSuiteObservation *CXAnalysisSuite::GetObservation(int id)
+{
+    for (auto &o : fObservations)
+        if (o.id == id) return &o;
+    return nullptr;
+}
+
+// ====================================================================== edition
+
+CXSuiteRun &CXAnalysisSuite::AddRun(const string &name, double beam_energy)
+{
+    CXSuiteRun r;
+    r.id          = fNextRunId++;
+    r.name        = name;
+    r.beam_energy = beam_energy;
+    fRuns.push_back(r);
+    sort(fRuns.begin(), fRuns.end(), [](const CXSuiteRun &a, const CXSuiteRun &b) { return a.beam_energy < b.beam_energy; });
+    return *GetRun(r.id);
+}
+
+CXSuiteDetector &CXAnalysisSuite::AddDetector(const string &name, double theta, double phi)
+{
+    if (auto *d = GetDetector(name))
+    {
+        d->theta = theta;
+        d->phi   = phi;
+        return *d;
+    }
+    CXSuiteDetector d;
+    d.name  = ToUpper(name);
+    d.theta = theta;
+    d.phi   = phi;
+    fDetectors.push_back(d);
+    sort(fDetectors.begin(), fDetectors.end(), [](const CXSuiteDetector &a, const CXSuiteDetector &b) { return a.name < b.name; });
+    return *GetDetector(name);
+}
+
+CXSuiteLevel &CXAnalysisSuite::AddLevel(double energy, const string &jpi)
+{
+    CXSuiteLevel l;
+    l.id     = fNextLevelId++;
+    l.energy = energy;
+    l.jpi    = jpi;
+    fLevels.push_back(l);
+    return fLevels.back();
+}
+
+CXSuiteTransition &CXAnalysisSuite::AddTransition(int from, int to)
+{
+    CXSuiteTransition t;
+    t.id         = fNextTransitionId++;
+    t.from_level = from;
+    t.to_level   = to;
+    fTransitions.push_back(t);
+    return fTransitions.back();
+}
+
+CXSuiteKnownLine *CXAnalysisSuite::GetKnownLine(int id)
+{
+    for (auto &k : fKnownLines)
+        if (k.id == id) return &k;
+    return nullptr;
+}
+
+CXSuiteKnownLine &CXAnalysisSuite::AddKnownLine(const string &name, double energy, double energy_err, const string &kind)
+{
+    CXSuiteKnownLine k;
+    k.id         = fNextKnownLineId++;
+    k.name       = name;
+    k.energy     = energy;
+    k.energy_err = energy_err;
+    k.kind       = kind;
+    fKnownLines.push_back(k);
+    return fKnownLines.back();
+}
+
+int CXAnalysisSuite::AddCommonBackgroundLines()
+{
+    struct Line
+    {
+        const char *name;
+        double e, de;
+        const char *notes;
+    };
+    // natural room-background lines. Precise NNDC/ENSDF energies for the strongest lines; the others are
+    // tabulated to 0.1 keV (error = rounding, 0.05 keV): edit them if a better value is needed.
+    // This list is the complete set of lines seen in the background run: escape peaks of known lines are not
+    // marked or suggested, so the 2614.5 single escape that was seen is a line of its own.
+    static const Line common[] = {
+        {"235U", 185.7, 0.05, "primordial"},       {"228Ac", 209.3, 0.05, "232Th chain"},
+        {"212Pb", 238.6, 0.05, "232Th chain"},     {"214Pb", 242.0, 0.05, "238U chain"},
+        {"228Ac", 270.5, 0.05, "232Th chain"},     {"208Tl", 277.4, 0.05, "232Th chain"},
+        {"214Pb", 295.3, 0.05, "238U chain"},      {"235U", 300.3, 0.05, "primordial"},
+        {"228Ac", 328.5, 0.05, "232Th chain"},     {"228Ac", 338.4, 0.05, "232Th chain"},
+        {"214Pb", 352.1, 0.05, "238U chain"},      {"228Ac", 463.1, 0.05, "232Th chain"},
+        {"annihilation", 510.999, 0., ""},         {"208Tl", 583.187, 0.002, "232Th chain"},
+        {"214Bi", 609.312, 0.007, "238U chain"},   {"214Bi", 665.6, 0.05, "238U chain"},
+        {"212Bi", 727.3, 0.05, "232Th chain"},     {"228Ac", 755.3, 0.05, "232Th chain"},
+        {"unknown", 763.8, 0.05, ""},              {"214Bi", 768.4, 0.05, "238U chain"},
+        {"unknown", 772.3, 0.05, ""},              {"228Ac", 782.1, 0.05, "232Th chain"},
+        {"214Bi", 786.4, 0.05, ""},                {"228Ac", 795.0, 0.05, "232Th chain"},
+        {"214Bi", 806.6, 0.05, "238U chain"},      {"228Ac", 830.4, 0.05, "232Th chain"},
+        {"228Ac", 835.7, 0.05, "232Th chain"},     {"214Pb", 839.9, 0.05, "238U chain"},
+        {"208Tl", 860.6, 0.05, "232Th chain"},     {"214Bi", 904.4, 0.05, "238U chain"},
+        {"228Ac", 911.204, 0.004, "232Th chain"},  {"214Bi", 934.2, 0.05, "238U chain"},
+        {"228Ac", 964.9, 0.05, "232Th chain"},     {"228Ac", 969.0, 0.05, "232Th chain"},
+        {"234mPa", 1001.1, 0.05, "238U chain"},    {"214Bi", 1120.287, 0.010, "238U chain"},
+        {"214Bi", 1155.1, 0.05, "238U chain"},     {"214Bi", 1208.1, 0.05, "238U chain"},
+        {"214Bi", 1238.1, 0.05, "238U chain"},     {"214Bi", 1281.2, 0.05, "238U chain"},
+        {"214Bi", 1377.7, 0.05, "238U chain"},     {"214Bi", 1385.3, 0.05, "238U chain"},
+        {"214Bi", 1401.9, 0.05, "238U chain"},     {"214Bi", 1408.0, 0.05, "238U chain"},
+        {"40K", 1460.820, 0.005, "primordial"},    {"unknown", 1486.1, 0.05, ""},
+        {"228Ac", 1496.3, 0.05, "232Th chain"},    {"unknown", 1501.9, 0.05, ""},
+        {"214Bi", 1509.6, 0.05, "238U chain"},     {"unknown", 1513.1, 0.05, ""},
+        {"214Bi", 1539.1, 0.05, "238U chain"},     {"214Bi", 1544.2, 0.05, "238U chain"},
+        {"unknown", 1580.5, 0.05, ""},             {"214Bi", 1583.8, 0.05, "238U chain"},
+        {"228Ac", 1588.2, 0.05, "232Th chain"},    {"214Bi", 1594.8, 0.05, "238U chain"},
+        {"214Bi", 1600.0, 0.05, "238U chain"},     {"212Bi", 1621.2, 0.05, "232Th chain"},
+        {"228Ac", 1630.9, 0.05, "232Th chain"},    {"228Ac", 1638.3, 0.05, "232Th chain"},
+        {"214Bi", 1661.8, 0.05, "238U chain"},     {"214Bi", 1684.0, 0.05, "238U chain"},
+        {"214Bi", 1693.4, 0.05, "238U chain"},     {"214Bi", 1729.6, 0.05, "238U chain"},
+        {"214Bi", 1764.494, 0.014, "238U chain"},  {"214Bi", 1839.5, 0.05, "238U chain"},
+        {"214Bi", 1847.4, 0.05, "238U chain"},     {"228Ac", 1936.8, 0.05, "232Th chain"},
+        {"208Tl SE", 2103.512, 0.010, "232Th chain, single escape of 2614.511"},
+        {"214Bi", 2118.5, 0.05, "238U chain"},     {"214Bi", 2204.1, 0.05, "238U chain"},
+        {"214Bi", 2293.5, 0.05, "238U chain"},     {"214Bi", 2447.7, 0.05, "238U chain"},
+        {"208Tl", 2614.511, 0.010, "232Th chain"}, {"207Pb", 2662.5, 0.05, "235U"},
+        {"unknown", 2707.0, 0.05, ""},             {"unknown", 3054.3, 0.05, ""},
+        {"unknown", 3197.8, 0.05, ""}};
+    int n = 0;
+    for (auto &c : common)
+    {
+        bool known = false;
+        for (auto &k : fKnownLines)
+            if (fabs(k.energy - c.e) < 0.5) known = true;
+        if (known) continue;
+        AddKnownLine(c.name, c.e, c.de, "background").notes = c.notes;
+        n++;
+    }
+    return n;
+}
+
+void CXAnalysisSuite::RemoveKnownLine(int id)
+{
+    for (auto &o : fObservations)
+        if (o.known_line_id == id) o.known_line_id = -1;
+    fKnownLines.erase(remove_if(fKnownLines.begin(), fKnownLines.end(), [id](const CXSuiteKnownLine &k) { return k.id == id; }),
+                      fKnownLines.end());
+}
+
+bool CXAnalysisSuite::IsIdentified(int transition_id) const
+{
+    if (transition_id < 0) return false;
+    for (auto &o : fObservations)
+        if (o.transition_id == transition_id && o.peak_type == "full-energy") return true;
+    return false;
+}
+
+vector<int> CXAnalysisSuite::GetObservationsOfKnownLine(int line_id) const
+{
+    vector<int> v;
+    for (auto &o : fObservations)
+        if (o.known_line_id == line_id && o.transition_id < 0) v.push_back(o.id);
+    return v;
+}
+
+const vector<string> &CXAnalysisSuite::PeakTypes()
+{
+    static const vector<string> types = {"full-energy", "single-escape", "double-escape", "sum", "other"};
+    return types;
+}
+
+double CXAnalysisSuite::EscapeEnergy(const string &peak_type)
+{
+    if (peak_type == "single-escape") return CXNRF::kElectronMass_keV;
+    if (peak_type == "double-escape") return 2. * CXNRF::kElectronMass_keV;
+    return 0.;
+}
+
+string CXAnalysisSuite::PeakTypeTag(const string &peak_type)
+{
+    if (peak_type == "single-escape") return "SE";
+    if (peak_type == "double-escape") return "DE";
+    if (peak_type == "sum" || peak_type == "other") return peak_type;
+    return "";
+}
+
+bool CXAnalysisSuite::HasEnergyShift(const string &peak_type)
+{
+    return peak_type == "full-energy" || peak_type == "single-escape" || peak_type == "double-escape";
+}
+
+CXSuiteObservation &CXAnalysisSuite::AddObservation(const CXSuiteObservation &obs)
+{
+    CXSuiteObservation o = obs;
+    o.id                 = fNextObservationId++;
+    if (o.date.empty()) o.date = Now();
+    fObservations.push_back(o);
+    return fObservations.back();
+}
+
+void CXAnalysisSuite::RemoveObservation(int id)
+{
+    for (auto &t : fTransitions)
+        if (t.energy_mode == "observation" && t.energy_observation_id == id)
+        {
+            t.energy_mode           = "average";
+            t.energy_observation_id = -1;
+        }
+    fObservations.erase(remove_if(fObservations.begin(), fObservations.end(), [id](const CXSuiteObservation &o) { return o.id == id; }),
+                        fObservations.end());
+    DeleteSnapshot(id);
+}
+
+void CXAnalysisSuite::RemoveRun(int id)
+{
+    vector<int> obs;
+    for (auto &o : fObservations)
+        if (o.run_id == id) obs.push_back(o.id);
+    for (int o : obs) RemoveObservation(o);
+    fRuns.erase(remove_if(fRuns.begin(), fRuns.end(), [id](const CXSuiteRun &r) { return r.id == id; }), fRuns.end());
+}
+
+void CXAnalysisSuite::RemoveDetector(const string &name)
+{
+    string up = ToUpper(name);
+    fDetectors.erase(remove_if(fDetectors.begin(), fDetectors.end(), [&up](const CXSuiteDetector &d) { return ToUpper(d.name) == up; }),
+                     fDetectors.end());
+}
+
+void CXAnalysisSuite::RemoveTransition(int id)
+{
+    for (auto &o : fObservations)
+        if (o.transition_id == id) o.transition_id = -1;
+    for (auto &l : fLevels)
+        if (l.energy_mode == "transition" && l.energy_transition_id == id)
+        {
+            l.energy_mode          = "manual";
+            l.energy_transition_id = -1;
+        }
+    fTransitions.erase(remove_if(fTransitions.begin(), fTransitions.end(), [id](const CXSuiteTransition &t) { return t.id == id; }),
+                       fTransitions.end());
+}
+
+void CXAnalysisSuite::RemoveLevel(int id)
+{
+    vector<int> trs;
+    for (auto &t : fTransitions)
+        if (t.from_level == id || t.to_level == id) trs.push_back(t.id);
+    for (int t : trs) RemoveTransition(t);
+    for (auto &o : fObservations)
+        if (o.feeding_level_id == id) o.feeding_level_id = -1;
+    fLevels.erase(remove_if(fLevels.begin(), fLevels.end(), [id](const CXSuiteLevel &l) { return l.id == id; }), fLevels.end());
+}
+
+vector<int> CXAnalysisSuite::GetObservationsOfTransition(int transition_id) const
+{
+    vector<int> v;
+    if (transition_id < 0) return v;
+    for (auto &o : fObservations)
+        if (o.transition_id == transition_id) v.push_back(o.id);
+    return v;
+}
+
+vector<int> CXAnalysisSuite::GetTransitionsFromLevel(int level_id) const
+{
+    vector<int> v;
+    for (auto &t : fTransitions)
+        if (t.from_level == level_id) v.push_back(t.id);
+    return v;
+}
+
+vector<int> CXAnalysisSuite::GetTransitionsToLevel(int level_id) const
+{
+    vector<int> v;
+    for (auto &t : fTransitions)
+        if (t.to_level == level_id) v.push_back(t.id);
+    return v;
+}
+
+vector<int> CXAnalysisSuite::FindDuplicates(int transition_id, int run_id, const vector<string> &dets, const string &peak_type,
+                                             int known_line_id) const
+{
+    vector<int> v;
+    if (transition_id < 0 && known_line_id < 0) return v;
+    string group = GroupName(dets);
+    for (auto &o : fObservations)
+    {
+        bool same_target = (transition_id >= 0) ? (o.transition_id == transition_id)
+                                                : (o.transition_id < 0 && o.known_line_id == known_line_id);
+        if (same_target && o.peak_type == peak_type && o.run_id == run_id && GroupName(o.detectors) == group) v.push_back(o.id);
+    }
+    return v;
+}
+
+// ====================================================================== naming rules
+
+vector<string> CXAnalysisSuite::ParseDetectors(const string &hist_name) const
+{
+    vector<string> dets;
+    try
+    {
+        string field = hist_name;
+        regex  rfield(fSettings.detector_field_regex);
+        smatch m;
+        if (regex_search(hist_name, m, rfield) && m.size() > 1) field = m[1].str();
+
+        regex token(fSettings.detector_token_regex);
+        for (sregex_iterator it(field.begin(), field.end(), token), end; it != end; ++it) dets.push_back(ToUpper(it->str()));
+    } catch (const regex_error &)
+    {
+        dets.clear();
+    }
+    return dets;
+}
+
+bool CXAnalysisSuite::ParseBeamEnergy(const string &file_name, double &e_keV) const
+{
+    try
+    {
+        string base = gSystem->BaseName(file_name.c_str());
+        regex  r(fSettings.beam_energy_regex, regex::icase);
+        smatch m;
+        if (regex_search(base, m, r) && m.size() > 1)
+        {
+            e_keV = stod(m[1].str()) * fSettings.beam_energy_unit;
+            return true;
+        }
+    } catch (const exception &)
+    {
+    }
+    return false;
+}
+
+string CXAnalysisSuite::GroupName(const vector<string> &dets)
+{
+    string s;
+    for (size_t i = 0; i < dets.size(); i++)
+    {
+        if (i) s += "+";
+        s += ToUpper(dets[i]);
+    }
+    return s;
+}
+
+vector<string> CXAnalysisSuite::SplitGroupName(const string &group)
+{
+    vector<string> v;
+    stringstream ss(group);
+    string tok;
+    while (getline(ss, tok, '+'))
+    {
+        tok.erase(remove_if(tok.begin(), tok.end(), [](unsigned char c) { return isspace(c); }), tok.end());
+        if (!tok.empty()) v.push_back(ToUpper(tok));
+    }
+    return v;
+}
+
+vector<string> CXAnalysisSuite::GetDetectorGroups() const
+{
+    set<string> groups;
+    for (auto &o : fObservations) groups.insert(GroupName(o.detectors));
+    return vector<string>(groups.begin(), groups.end());
+}
+
+// ====================================================================== physics
+
+double CXAnalysisSuite::GetCosTheta(const vector<string> &dets, bool *ok)
+{
+    if (ok) *ok = !dets.empty();
+    if (dets.empty()) return 0.;
+    double sum = 0.;
+    for (auto &n : dets)
+    {
+        auto *d = GetDetector(n);
+        if (d == nullptr)
+        {
+            if (ok) *ok = false;
+            continue;
+        }
+        sum += cos(d->theta * TMath::DegToRad());
+    }
+    return sum / dets.size();
+}
+
+bool CXAnalysisSuite::GetObservationLevelEnergy(const CXSuiteObservation &obs, double &e, double &err)
+{
+    auto *tr = GetTransition(obs.transition_id);
+    if (tr == nullptr) return false;
+    auto *lf = GetLevel(tr->to_level);
+    if (lf == nullptr) return false;
+
+    if (!HasEnergyShift(obs.peak_type)) return false; // sum or other peaks do not measure the gamma energy
+    double Eg = obs.peak.centroid + EscapeEnergy(obs.peak_type);
+    err       = obs.peak.centroid_err;
+
+    if (!fSettings.apply_recoil || fMass <= 0.)
+    {
+        e = lf->energy + Eg;
+        return true;
+    }
+
+    bool   ok   = false;
+    double cost = GetCosTheta(obs.detectors, &ok);
+    if (!ok) return false;
+
+    double Ex = -1.; // excited by the beam: the decaying level itself
+    if (obs.feeding_level_id >= 0 && obs.feeding_level_id != tr->from_level)
+        if (auto *lx = GetLevel(obs.feeding_level_id)) Ex = lx->energy;
+
+    e = CXNRF::InitialLevelEnergy(Eg, lf->energy, cost, fMass, Ex);
+    return true;
+}
+
+bool CXAnalysisSuite::GetExpectedGammaEnergy(const CXSuiteTransition &tr, const vector<string> &dets, double &eg)
+{
+    auto *li = GetLevel(tr.from_level);
+    auto *lf = GetLevel(tr.to_level);
+    if (li == nullptr || lf == nullptr) return false;
+    double Ei = tr.has_energy ? tr.level_energy : li->energy;
+    if (!fSettings.apply_recoil || fMass <= 0.)
+    {
+        eg = Ei - lf->energy;
+        return true;
+    }
+    bool   ok   = false;
+    double cost = GetCosTheta(dets, &ok);
+    if (!ok) cost = 0.;
+    eg = CXNRF::GammaEnergy(Ei, lf->energy, cost, fMass);
+    return true;
+}
+
+bool CXAnalysisSuite::GetExpectedPeakEnergy(const CXSuiteTransition &tr, const vector<string> &dets, const string &peak_type, double &e)
+{
+    if (!GetExpectedGammaEnergy(tr, dets, e)) return false;
+    e -= EscapeEnergy(peak_type);
+    return true;
+}
+
+void CXAnalysisSuite::Recompute()
+{
+    // Level energies may depend on each other (a level fed by a cascade, a final level deduced from another transition):
+    // iterate until stable. Every step uses the latest values, cycles simply converge or stop after the max iterations.
+    for (int iter = 0; iter < 20; iter++)
+    {
+        double max_change = 0.;
+
+        for (auto &tr : fTransitions)
+        {
+            tr.has_energy = false;
+            tr.n_used     = 0;
+            tr.chi2r      = 0.;
+            auto *lf      = GetLevel(tr.to_level);
+            if (lf == nullptr) continue;
+
+            vector<pair<double, double>> values; // (Ei, err)
+            for (auto &o : fObservations)
+            {
+                if (o.transition_id != tr.id) continue;
+                if (tr.energy_mode == "observation")
+                {
+                    if (o.id != tr.energy_observation_id) continue;
+                } else if (o.excluded || o.peak_type != "full-energy") // the mean uses the full-energy peaks only
+                    continue;
+                double e, err;
+                if (GetObservationLevelEnergy(o, e, err)) values.emplace_back(e, err);
+            }
+            if (values.empty()) continue;
+
+            double sw = 0., swx = 0., sum = 0.;
+            bool   all_weighted = true;
+            for (auto &v : values)
+            {
+                if (v.second <= 0.) all_weighted = false;
+                sum += v.first;
+            }
+            double mean, err;
+            if (all_weighted)
+            {
+                for (auto &v : values)
+                {
+                    double w = 1. / (v.second * v.second);
+                    sw += w;
+                    swx += w * v.first;
+                }
+                mean = swx / sw;
+                err  = 1. / sqrt(sw);
+                if (values.size() > 1)
+                {
+                    double chi2 = 0.;
+                    for (auto &v : values) chi2 += pow((v.first - mean) / v.second, 2);
+                    tr.chi2r = chi2 / (values.size() - 1);
+                }
+            } else
+            {
+                mean = sum / values.size();
+                err  = 0.;
+            }
+
+            tr.level_energy     = mean;
+            tr.level_energy_err = err;
+            tr.energy           = mean - lf->energy;
+            tr.energy_err       = err;
+            tr.n_used           = values.size();
+            tr.has_energy       = true;
+        }
+
+        for (auto &l : fLevels)
+        {
+            if (l.energy_mode != "transition") continue;
+            auto *tr = GetTransition(l.energy_transition_id);
+            if (tr == nullptr || tr->from_level != l.id || !tr->has_energy) continue;
+            auto  *lf  = GetLevel(tr->to_level);
+            double err = sqrt(tr->level_energy_err * tr->level_energy_err + (lf ? lf->energy_err * lf->energy_err : 0.));
+            max_change = max(max_change, fabs(l.energy - tr->level_energy));
+            l.energy     = tr->level_energy;
+            l.energy_err = err;
+        }
+
+        if (max_change < 1e-7) break;
+    }
+}
+
+// ====================================================================== labels
+
+string CXAnalysisSuite::LevelLabel(int level_id)
+{
+    auto *l = GetLevel(level_id);
+    if (l == nullptr) return "?";
+    ostringstream s;
+    s.setf(ios::fixed);
+    s.precision(l->energy == 0. ? 0 : 2);
+    s << l->energy;
+    if (!l->jpi.empty()) s << " (" << l->jpi << ")";
+    return s.str();
+}
+
+string CXAnalysisSuite::TransitionLabel(int transition_id)
+{
+    auto *t = GetTransition(transition_id);
+    if (t == nullptr) return "?";
+    return LevelLabel(t->from_level) + " -> " + LevelLabel(t->to_level);
+}
+
+string CXAnalysisSuite::KnownLineLabel(int line_id)
+{
+    auto *k = GetKnownLine(line_id);
+    if (k == nullptr) return "?";
+    ostringstream s;
+    s.setf(ios::fixed);
+    s.precision(2);
+    s << k->name << " " << k->energy;
+    return s.str();
+}
+
+string CXAnalysisSuite::ObservationTargetLabel(int obs_id)
+{
+    auto *o = GetObservation(obs_id);
+    if (o == nullptr) return "?";
+    string tag = PeakTypeTag(o->peak_type);
+    string target;
+    if (GetTransition(o->transition_id))
+        target = TransitionLabel(o->transition_id);
+    else if (GetKnownLine(o->known_line_id))
+        target = "line " + KnownLineLabel(o->known_line_id);
+    else
+        target = "unassigned";
+    return tag.empty() ? target : tag + " of " + target;
+}
+
+string CXAnalysisSuite::RunLabel(int run_id)
+{
+    auto *r = GetRun(run_id);
+    if (r == nullptr) return "?";
+    return r->name;
+}
+
+// ====================================================================== snapshots
+
+bool CXAnalysisSuite::WriteSnapshot(int obs_id, TH1 *hist, TGraph *total, TGraph *background, TGraph *peak) const
+{
+    TDirectory *sav = gDirectory;
+    TFile f(GetROOTFileName().c_str(), "UPDATE");
+    if (f.IsZombie())
+    {
+        gDirectory = sav;
+        return false;
+    }
+    if (hist) hist->Write(Form("obs%d_hist", obs_id), TObject::kOverwrite);
+    if (total) total->Write(Form("obs%d_fit", obs_id), TObject::kOverwrite);
+    if (background) background->Write(Form("obs%d_bkg", obs_id), TObject::kOverwrite);
+    if (peak) peak->Write(Form("obs%d_peak", obs_id), TObject::kOverwrite);
+    f.Close();
+    gDirectory = sav;
+    return true;
+}
+
+bool CXAnalysisSuite::ReadSnapshot(int obs_id, TH1 *&hist, TGraph *&total, TGraph *&background, TGraph *&peak) const
+{
+    hist       = nullptr;
+    total      = nullptr;
+    background = nullptr;
+    peak       = nullptr;
+    if (gSystem->AccessPathName(GetROOTFileName().c_str())) return false;
+    TDirectory *sav = gDirectory;
+    TFile f(GetROOTFileName().c_str(), "READ");
+    if (f.IsZombie())
+    {
+        gDirectory = sav;
+        return false;
+    }
+    if (auto *h = dynamic_cast<TH1 *>(f.Get(Form("obs%d_hist", obs_id))))
+    {
+        hist = h;
+        hist->SetDirectory(nullptr);
+    }
+    total      = dynamic_cast<TGraph *>(f.Get(Form("obs%d_fit", obs_id)));
+    background = dynamic_cast<TGraph *>(f.Get(Form("obs%d_bkg", obs_id)));
+    peak       = dynamic_cast<TGraph *>(f.Get(Form("obs%d_peak", obs_id)));
+    f.Close();
+    gDirectory = sav;
+    return hist != nullptr;
+}
+
+void CXAnalysisSuite::DeleteSnapshot(int obs_id) const
+{
+    if (gSystem->AccessPathName(GetROOTFileName().c_str())) return;
+    TDirectory *sav = gDirectory;
+    TFile f(GetROOTFileName().c_str(), "UPDATE");
+    if (!f.IsZombie())
+    {
+        for (auto suffix : {"hist", "fit", "bkg", "peak"}) f.Delete(Form("obs%d_%s;*", obs_id, suffix));
+        f.Close();
+    }
+    gDirectory = sav;
+}

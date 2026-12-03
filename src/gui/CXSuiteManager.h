@@ -1,0 +1,198 @@
+/********************************************************************************
+ *   Analysis suite manager: GUI tab to create/open an analysis suite, browse   *
+ *   its runs, detectors, level scheme and saved fits, and to save the fits of  *
+ *   the 1D peak fitter into it.                                                *
+ *                                                                              *
+ *   This software is governed by the CeCILL-B license under French law.       *
+ ********************************************************************************/
+
+#ifndef CXSuiteManager_H
+#define CXSuiteManager_H
+
+#include "RQ_OBJECT.h"
+#include "TGFrame.h"
+
+#include <deque>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "CXAnalysisSuite.h"
+
+class CXMainWindow;
+class CXFit;
+class TGLabel;
+class TGListTree;
+class TGListTreeItem;
+class TGCanvas;
+class TGTextView;
+class TGComboBox;
+class TGCheckButton;
+class TVirtualPad;
+class CXSuiteMarker;
+class TGPopupMenu;
+class TH2;
+
+class CXSuiteManager : public TGVerticalFrame
+{
+    RQ_OBJECT("CXSuiteManager");
+
+  public:
+    enum EItemKind
+    {
+        kSuiteItem,
+        kRunsFolder,
+        kRunItem,
+        kDetectorsFolder,
+        kDetectorItem,
+        kLevelsFolder,
+        kLevelItem,
+        kTransitionItem,
+        kObservationItem,
+        kUnassignedFolder,
+        kKnownLinesFolder,
+        kKnownLineItem
+    };
+
+    //! A possible target of a fitted peak: transition or known line, with the peak type that matches best
+    struct Suggestion
+    {
+        int choice;  ///< transition id, or CXSuiteSaveDialog::LineChoice(line id)
+        int type;    ///< index in CXAnalysisSuite::PeakTypes()
+        double diff; ///< fitted - expected position (keV)
+    };
+
+    struct TreeRef
+    {
+        int kind = kSuiteItem;
+        int id   = -1;
+        std::string name; ///< detector name
+        std::string Key() const { return std::to_string(kind) + ":" + std::to_string(id) + ":" + name; }
+    };
+
+  private:
+    CXMainWindow *fMainWindow = nullptr;
+    CXAnalysisSuite *fSuite   = nullptr; //!
+
+    TGLabel *fSuiteLabel     = nullptr;
+    TGCanvas *fTreeCanvas    = nullptr;
+    TGListTree *fTree        = nullptr;
+    TGTextView *fDetails     = nullptr;
+    TGComboBox *fCoverageRun = nullptr;
+    TGCheckButton *fMarkTransitions = nullptr;
+    TGCheckButton *fMarkEscapes     = nullptr;
+    TGCheckButton *fMarkLines       = nullptr;
+    TGCheckButton *fMarkAuto        = nullptr;
+
+    struct PendingMarker
+    {
+        bool set = false;
+        int kind = 0, id = -1;
+        std::string type;
+        double energy = 0.;
+        TVirtualPad *pad = nullptr;
+    } fPendingMarker; //!
+    TGPopupMenu *fContextMenu = nullptr;
+
+    std::deque<TreeRef> fRefs; //! user data of the tree items (deque: stable addresses)
+    TreeRef fMenuTarget;       //! item of the last context menu
+    TreeRef fSelected;         //! last selected item
+    TH2 *fCoverageHist = nullptr;
+
+    std::string fENSDFNucleus;             //! nucleus of the cached ENSDF levels
+    std::vector<CXENSDFLevel> fENSDFLevels; //! cached adopted levels of the suite nucleus
+
+  public:
+    CXSuiteManager(const TGCompositeFrame *MotherFrame, UInt_t w, UInt_t h);
+    ~CXSuiteManager() override;
+
+    void SetMainWindow(CXMainWindow *w) { fMainWindow = w; }
+
+    CXAnalysisSuite *GetSuite() { return fSuite; }
+
+    // ---- slots
+    void NewSuite();
+    void OpenSuite();
+    void CloseSuite();
+    void AddRun();
+    void AddDetector();
+    void AddLevel();
+    void AddKnownLine();
+    void EditSettings();
+    void DrawCoverage();
+    void ItemClicked(TGListTreeItem *item, Int_t btn, Int_t x, Int_t y);
+    void ItemDoubleClicked(TGListTreeItem *item, Int_t btn);
+    void HandleContextMenu(Int_t id);
+
+    // ---- spectrum markers
+    void DrawMarkers();  ///< on the selected pad
+    void ClearMarkers(); ///< of the selected pad
+    void FitPendingMarker();
+    //! Called after a histogram is drawn: draws the markers when the automatic mode is on
+    void AutoMarkers(TVirtualPad *pad);
+    //! A marker was clicked: fits its peak (deferred, the marker is still handling the event)
+    void MarkerClicked(CXSuiteMarker *marker, TVirtualPad *pad);
+
+    //! Opens the suite stored in path (suite.json or its folder)
+    Bool_t LoadSuite(const char *path);
+
+    //! Saves the peaks of fitted CXFit objects (all on the same histogram) in the suite
+    void SaveFits(const std::vector<CXFit *> &fits);
+
+    void RefreshTree();
+
+    //! Draws the histogram of a saved fit and redoes the fit with the saved settings
+    void ShowObservationFit(int obs_id);
+
+  private:
+    const TGWindow *DialogParent();
+    Bool_t Commit(); ///< recompute, write suite.json, refresh the GUI
+    void UpdateLabels();
+    void ShowDetails(const TreeRef &ref);
+    void FillCoverageRuns();
+
+    TGListTreeItem *AddTreeItem(TGListTreeItem *parent, const TString &text, const TreeRef &ref,
+                                const std::set<std::string> &open, const char *icon = nullptr);
+    void CollectOpenItems(TGListTreeItem *item, std::set<std::string> &open);
+
+    // ---- dialogs (return false when cancelled)
+    Bool_t EditRun(int run_id);
+    Bool_t EditDetector(const std::string &name, Bool_t is_new);
+    Bool_t EditLevel(int level_id);
+    Bool_t EditTransition(int transition_id);
+    Bool_t AssignObservation(int obs_id);
+    Bool_t SetFeedingLevel(int obs_id);
+    Bool_t EditObservationNotes(int obs_id);
+    Bool_t EditKnownLine(int line_id);
+    //! Creates a known line for a peak at energy e (keV, at rest); -1 when cancelled
+    int NewKnownLineDialog(double e);
+    //! Asks what to do with fits of the same target, type, run and detectors: kMBYes (replace), kMBNo (keep both), kMBCancel
+    Int_t AskDuplicates(const std::vector<int> &duplicates, const TString &what, const TString &yes_text);
+    void DrawMarkersOnPad(TVirtualPad *pad);
+    void ClearMarkersOnPad(TVirtualPad *pad);
+    //! Creates (or finds) a transition for a peak; -1 when cancelled. initial_level >= 0 preselects the initial level
+    int NewTransitionDialog(double eg, const std::vector<std::string> &dets, int initial_level = -1);
+    Bool_t Confirm(const TString &title, const TString &message);
+
+    void WriteSnapshot(int obs_id, CXFit *fit, int peak_index);
+
+    // ---- ENSDF adopted levels of the suite nucleus
+    const std::vector<CXENSDFLevel> &ENSDFLevels();
+    //! true when a suite level is already linked to this ENSDF level
+    bool IsENSDFLinked(const CXENSDFLevel &e, int except_level = -1);
+    static TString ENSDFLabel(const CXENSDFLevel &e);
+    //! Adds a level with the ENSDF energy, J^pi (unless jpi is given) and the ENSDF link; returns its id
+    int AddENSDFLevel(const CXENSDFLevel &e, const std::string &jpi = "");
+
+    //! Transitions and known lines sorted by the distance between their expected peak position (best peak type) and e
+    std::vector<Suggestion> SuggestTargets(double e, const std::vector<std::string> &dets);
+    TString SuggestionLabel(const Suggestion &s);
+    std::vector<int> SortedLevels();
+
+  public:
+    static TString FormatValue(double value, double error, int default_decimals = 2);
+
+    ClassDefOverride(CXSuiteManager, 0);
+};
+
+#endif
