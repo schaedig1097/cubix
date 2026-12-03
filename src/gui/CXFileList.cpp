@@ -178,8 +178,12 @@ void CXFileList::DoMenu(Int_t mode)
         delete this;
 }
 
-void CXFileList::DisplayFile(const TString &fname)
+void CXFileList::DisplayFile(const TString &fname_in)
 {
+    // absolute path: the histograms remember the file they come from (analysis suites)
+    TString fname = fname_in;
+    if (!fname.BeginsWith("/") && !fname.Contains("://")) fname = Form("%s/%s", gSystem->WorkingDirectory(), fname_in.Data());
+
     //Close the last opened file
     if(fCurrentFile){
         fCurrentFile->Close();
@@ -229,6 +233,7 @@ void CXFileList::DisplayFile(const TString &fname)
             TString CanvasName = fMainWindow->GetCanvas()->GetName();
             if(!(CanvasName.BeginsWith("GxG") || CanvasName.BeginsWith("RadGG") || CanvasName.BeginsWith("RadCube")) ){
                 TObject *o = ((TKey*)file->GetListOfKeys()->First())->ReadObj();
+                if (auto *h = dynamic_cast<TH1*>(o)) CXMainWindow::SetHistSource(h, file);
                 fMainWindow->DoDraw(o,fBrowser->GetDrawOption());
             }
         }
@@ -522,6 +527,9 @@ void CXFileList::DisplayObject(const TString& /*fname*/,const TString& name)
                 return;
             }
 
+            // histograms are not attached to their file (TH1::AddDirectory is off): record where they come from
+            if (auto *h = dynamic_cast<TH1*>(obj))
+                if (auto *dir = dynamic_cast<TDirectory*>(CurrentFolder)) CXMainWindow::SetHistSource(h, dir);
             fMainWindow->DoDraw(obj,fBrowser->GetDrawOption());
         }
         else if(obj->InheritsFrom(TList::Class()) || obj->InheritsFrom(TDirectoryFile::Class())){

@@ -58,6 +58,8 @@
 #include "TRootBrowser.h"
 #include "TPaletteAxis.h"
 #include "TEnv.h"
+#include "TFile.h"
+#include "TNamed.h"
 
 #include "cubix_config.h"
 
@@ -76,6 +78,7 @@
 #include "CXRadReader.h"
 #include "CXRadCubePlayer.h"
 #include "CXSavedList.h"
+#include "CXSuiteManager.h"
 #include "CXRadCubeTH1Proj.h"
 #include "CXArrow.h"
 #include "CXBashColor.h"
@@ -146,6 +149,9 @@ void CXMainWindow::Init()
     fMenuView->AddEntry("Workspace manager", M_WSManager, nullptr, gClient->GetPicture("folders.png"));
     //    fMenuView->CheckEntry(M_SavedList);
     IsWSManagerEnabled = true;
+
+    fMenuView->AddEntry("Analysis suite", M_SuiteManager, nullptr, gClient->GetPicture("levelscheme_t.png"));
+    IsSuiteManagerEnabled = true;
 
     fMenuView->AddSeparator();
 
@@ -257,6 +263,14 @@ void CXMainWindow::Init()
     fWSManager->SetName(Name);
     fWSManagerTab->AddFrame(fWSManager, new TGLayoutHints(kLHintsTop | kLHintsLeft | kLHintsExpandX | kLHintsExpandY, 0, 4, 0, 0));
     ToggleTab(IsWSManagerEnabled, fWSManagerTab, Name);
+
+    Name = "Analysis Suite";
+    fSuiteManagerTab = fMainTab->AddTab(Name);
+    fSuiteManager = new CXSuiteManager(fSuiteManagerTab, 10, 10);
+    fSuiteManager->SetMainWindow(this);
+    fSuiteManager->SetName(Name);
+    fSuiteManagerTab->AddFrame(fSuiteManager, new TGLayoutHints(kLHintsTop | kLHintsLeft | kLHintsExpandX | kLHintsExpandY, 0, 4, 0, 0));
+    ToggleTab(IsSuiteManagerEnabled, fSuiteManagerTab, Name);
 
     Name = "Bkgd Player";
     fBkdToolTab = fMainTab->AddTab(Name);
@@ -620,6 +634,8 @@ void CXMainWindow::CloseToolsTab(Int_t tabnr)
         ToggleTab(IsSavedListEnabled, fSavedListTab, Name);
     else if (Name == fWSManager->GetName())
         ToggleTab(IsWSManagerEnabled, fWSManagerTab, Name);
+    else if (Name == fSuiteManager->GetName())
+        ToggleTab(IsSuiteManagerEnabled, fSuiteManagerTab, Name);
 }
 
 void CXMainWindow::CloseTab(TGTab *tab, Int_t tabnr)
@@ -864,6 +880,9 @@ void CXMainWindow::HandleMenu(Int_t id)
     case M_WSManager:
         ToggleTab(IsWSManagerEnabled, fWSManagerTab, fWSManager->GetName());
         break;
+    case M_SuiteManager:
+        ToggleTab(IsSuiteManagerEnabled, fSuiteManagerTab, fSuiteManager->GetName());
+        break;
     case M_Hist1DPlayer:
         ToggleTab(IsHist1DPlayerEnabled, fHist1DPlayerTab, fHist1DPlayer->GetName());
         break;
@@ -996,6 +1015,8 @@ void CXMainWindow::ToggleTab(Bool_t &Enable, TGCompositeFrame *tab, const char *
                 ToggleTab(IsSavedListEnabled, fSavedListTab, Name);
             else if (Name == fWSManager->GetName())
                 ToggleTab(IsWSManagerEnabled, fWSManagerTab, Name);
+            else if (Name == fSuiteManager->GetName())
+                ToggleTab(IsSuiteManagerEnabled, fSuiteManagerTab, Name);
         }
 
         fMainTab->SetTab(name);
@@ -1870,6 +1891,9 @@ void CXMainWindow::DoDraw(TObject *obj, TString DrawOpt)
     {
 
         hist = (TH1 *)obj;
+        // remember where the histogram comes from before detaching it from its file (analysis suites)
+        if (hist->GetDirectory())
+            SetHistSource(hist, hist->GetDirectory());
         hist->SetDirectory(nullptr);
         hist->SetStats(true);
 
@@ -1976,7 +2000,12 @@ void CXMainWindow::DoDraw(TObject *obj, TString DrawOpt)
             }
         }
         else
+        {
             hist->Draw(DrawOpt);
+            // expected peaks of the open analysis suite
+            if (fSuiteManager && hist->GetDimension() == 1 && !DrawOpt.Contains("same") && gPad)
+                fSuiteManager->AutoMarkers(gPad);
+        }
     }
     else if (obj->InheritsFrom(TGraph::Class()))
     {
@@ -1994,6 +2023,67 @@ void CXMainWindow::DoDraw(TObject *obj, TString DrawOpt)
     RefreshPads();
     if (!fCanvas->GetPickable())
         gPad->GetFrame()->SetBit(TObject::kCannotPick);
+}
+
+namespace
+{
+    const char *kHistSourceKey = "__cubix_source__";
+}
+
+void CXMainWindow::SetHistSource(TH1 *hist, const TString &file, const TString &object_path)
+{
+    if (hist == nullptr)
+        return;
+    TList *funcs = hist->GetListOfFunctions();
+    auto *src = dynamic_cast<TNamed *>(funcs->FindObject(kHistSourceKey));
+    if (src == nullptr)
+    {
+        src = new TNamed(kHistSourceKey, "");
+        src->SetBit(kCannotPick);
+        funcs->Add(src);
+    }
+    src->SetTitle(file + "|" + object_path);
+}
+
+void CXMainWindow::SetHistSource(TH1 *hist, TDirectory *dir)
+{
+    if (hist == nullptr || dir == nullptr || dir->GetFile() == nullptr)
+        return;
+    TString fname = dir->GetFile()->GetName();
+    if (!fname.BeginsWith("/") && !fname.Contains("://"))
+        fname = Form("%s/%s", gSystem->WorkingDirectory(), dir->GetFile()->GetName());
+    TString path = dir->GetPath();
+    Ssiz_t colon = path.Index(":/");
+    path = (colon == kNPOS) ? TString("/") : path(colon + 1, path.Length());
+    if (!path.EndsWith("/"))
+        path += "/";
+    SetHistSource(hist, fname, path + hist->GetName());
+}
+
+Bool_t CXMainWindow::GetHistSource(TH1 *hist, TString &file, TString &object_path)
+{
+    file = "";
+    object_path = "";
+    if (hist == nullptr)
+        return false;
+    auto *src = dynamic_cast<TNamed *>(hist->GetListOfFunctions()->FindObject(kHistSourceKey));
+    if (src == nullptr)
+        return false;
+    TString title = src->GetTitle();
+    Ssiz_t sep = title.Last('|');
+    if (sep == kNPOS)
+        return false;
+    file = title(0, sep);
+    object_path = title(sep + 1, title.Length());
+    return true;
+}
+
+void CXMainWindow::ShowSuiteManager()
+{
+    if (!IsSuiteManagerEnabled)
+        ToggleTab(IsSuiteManagerEnabled, fSuiteManagerTab, fSuiteManager->GetName());
+    else
+        fMainTab->SetTab(fSuiteManager->GetName());
 }
 
 void CXMainWindow::OpenFile(TString filename)

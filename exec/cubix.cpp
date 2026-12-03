@@ -44,6 +44,7 @@
 #include "cubix_config.h"
 
 #include "CXMainWindow.h"
+#include "CXSuiteManager.h"
 
 #include "tklog.h"
 
@@ -53,6 +54,7 @@ void print_splash_screen();
 
 TString CXWorkspace="";
 TString Default_WS="None";
+TString Default_Suite="None";
 
 CXMainWindow *fCXMainWindow;
 
@@ -99,6 +101,9 @@ bool ReadCubixrc()
         }
         if(Key.EqualTo("Default_WS",TString::kIgnoreCase) && arr->GetEntries()==2) {
             Default_WS = arr->Last()->GetName();
+        }
+        if(Key.EqualTo("Default_Suite",TString::kIgnoreCase) && arr->GetEntries()==2) {
+            Default_Suite = gSystem->ExpandPathName(arr->Last()->GetName());
         }
         if(Key.EqualTo("Palette",TString::kIgnoreCase) && arr->GetEntries()==2) {
             gEnv->SetValue("CX_Palette",atoi(arr->Last()->GetName()));
@@ -161,6 +166,7 @@ int main(int argc, char **argv)
 
     if(CXWorkspace !="") fCXMainWindow->SetWorkSpaceDirectory(CXWorkspace);
     if(Default_WS != "None") fCXMainWindow->LoadWorkSpace(Default_WS);
+    if(Default_Suite != "None" && fCXMainWindow->GetSuiteManager()) fCXMainWindow->GetSuiteManager()->LoadSuite(Default_Suite);
 
     if(!gSystem->AccessPathName(file)) fCXMainWindow->OpenFile(file);
     

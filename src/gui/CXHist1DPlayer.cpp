@@ -56,6 +56,7 @@
 #include "CXDialogBox.h"
 #include "CXFit.h"
 #include "CXMainWindow.h"
+#include "CXSuiteManager.h"
 #include "CXWSManager.h"
 
 using namespace std;
@@ -412,8 +413,14 @@ CXHist1DPlayer::CXHist1DPlayer(const TGCompositeFrame* MotherFrame, UInt_t w, UI
     fGroupFrame->SetTitlePos(TGGroupFrame::kLeft); // right aligned
     AddFrame(fGroupFrame, new TGLayoutHints(kLHintsTop | kLHintsLeft | kLHintsExpandY | kLHintsExpandX, 3, 3, 0, 0));
 
+    fSuiteLabel = new TGLabel(fGroupFrame, "Analysis suite: none");
+    fSuiteLabel->SetTextJustify(kTextLeft);
+    fGroupFrame->AddFrame(fSuiteLabel, new TGLayoutHints(kLHintsTop | kLHintsLeft | kLHintsExpandX, -5, -5, 5, 0));
+
     fHorizontalFrame   = new TGCompositeFrame(fGroupFrame, 60, 20, kHorizontalFrame);
     TGTextButton* Save = new TGTextButton(fHorizontalFrame, "Save fit result");
+    Save->SetToolTipText("With an analysis suite open: save the fitted peaks of the selected pad in the suite.\n"
+                         "Otherwise: save the fit results as text in the active workspace.");
     Save->SetTextColor(CXred);
     Save->Connect("Clicked()", "CXHist1DPlayer", this, "SaveFit()");
     fHorizontalFrame->AddFrame(Save, new TGLayoutHints(kLHintsCenterY | kLHintsExpandX, 20, 20, 0, 0));
@@ -1012,6 +1019,20 @@ void CXHist1DPlayer::UpdateMinimizer()
 
 void CXHist1DPlayer::SaveFit()
 {
+    CXSuiteManager* suiteManager = fMainWindow->GetSuiteManager();
+    if (suiteManager && suiteManager->GetSuite())
+    {
+        TVirtualPad* pad = fMainWindow->GetSelectedPad();
+        auto fits = GetFitsOfPad(pad);
+        if (fits.empty())
+        {
+            gbash_color->WarningMessage("No fitted peak in the selected pad, nothing saved in the analysis suite");
+            return;
+        }
+        suiteManager->SaveFits(fits);
+        return;
+    }
+
     if (!fMainWindow->GetWSManager()->GetActiveWorkspace())
     {
         gbash_color->ErrorMessage("A workspace needs to be defined to save fit results");
@@ -1050,6 +1071,130 @@ void CXHist1DPlayer::SaveFit()
     file.close();
 
     gbash_color->InfoMessage(Form("Fit saved in: %s", FileName.Data()));
+}
+
+std::vector<CXFit*> CXHist1DPlayer::GetFitsOfPad(TVirtualPad* pad)
+{
+    std::vector<CXFit*> fits;
+    for (int i = 0; i < fListOfFitObjects->GetEntries(); i++)
+    {
+        auto* fit = (CXFit*)fListOfFitObjects->At(i);
+        if (fit->HasResult() && (pad == nullptr || fit->GetPad() == pad)) fits.push_back(fit);
+    }
+    return fits;
+}
+
+void CXHist1DPlayer::SetSuiteLabel(const TString& name)
+{
+    if (fSuiteLabel == nullptr) return;
+    fSuiteLabel->SetText(name.IsNull() ? "Analysis suite: none" : Form("Analysis suite: %s", name.Data()));
+    fSuiteLabel->SetTextColor(name.IsNull() ? CXblack : CXgreen);
+    Layout();
+}
+
+CXFitSettings CXHist1DPlayer::GetFitSettings()
+{
+    auto down = [](TGCheckButton* b) { return b && b->GetState() == kButtonDown; };
+
+    CXFitSettings s;
+    s.use_lt       = down(fUseLT);
+    s.fix_lt       = down(fFixLT);
+    s.link_lt      = down(fLinkLT);
+    s.use_rt       = down(fUseRT);
+    s.fix_rt       = down(fFixRT);
+    s.link_rt      = down(fLinkRT);
+    s.fix_fwhm     = down(fFixFWHM);
+    s.link_fwhm    = down(fLinkFWHM);
+    s.fwhm_from_ws = fUseFWHM;
+    s.fwhm_sigma   = fFWHMSigma->GetNumber();
+    for (int i = 0; i < 3; i++)
+    {
+        s.fwhm[i] = fNE_FWHM[i]->GetNumber();
+        s.lt[i]   = fNE_LT[i]->GetNumber();
+        s.rt[i]   = fNE_RT[i]->GetNumber();
+    }
+    s.fix_mean    = down(fFixMean);
+    s.fix_ampli   = down(fFixAmpli);
+    s.bkg_step    = fUseStep;
+    s.bkg_pol1    = fUsePol1;
+    s.bkg_exp     = fUseExp;
+    s.fit_options = fFitOptions->GetText();
+    s.minimizer   = GetMinimizer();
+    s.algorithm   = GetAlgorithm();
+    s.tolerance   = GetTolerance();
+    return s;
+}
+
+void CXHist1DPlayer::ApplyFitSettings(const CXFitSettings& s)
+{
+    auto set = [](TGCheckButton* b, bool on) {
+        if (b) b->SetState(on ? kButtonDown : kButtonUp);
+    };
+    // the "use" buttons first: HandleMyButton disables the dependent ones
+    set(fUseLT, s.use_lt);
+    set(fUseRT, s.use_rt);
+    set(fFixLT, s.fix_lt);
+    set(fLinkLT, s.link_lt);
+    set(fFixRT, s.fix_rt);
+    set(fLinkRT, s.link_rt);
+    set(fFixFWHM, s.fix_fwhm);
+    set(fLinkFWHM, s.link_fwhm);
+    set(fFWHMFromWS, s.fwhm_from_ws);
+    set(fFixMean, s.fix_mean);
+    set(fFixAmpli, s.fix_ampli);
+    set(fBckStep, s.bkg_step);
+    set(fBckPol1, s.bkg_pol1);
+    set(fBckExp, s.bkg_exp);
+    fFWHMSigma->SetNumber(s.fwhm_sigma);
+    for (int i = 0; i < 3; i++)
+    {
+        fNE_FWHM[i]->SetNumber(s.fwhm[i]);
+        fNE_LT[i]->SetNumber(s.lt[i]);
+        fNE_RT[i]->SetNumber(s.rt[i]);
+    }
+    fFitOptions->SetText(s.fit_options.c_str());
+    if (s.tolerance > 0.) fTolenrance->SetNumber(s.tolerance);
+    if (!s.minimizer.empty())
+        if (TGLBEntry* e = fMinimizer->FindEntry(s.minimizer.c_str()))
+        {
+            fMinimizer->Select(e->EntryId()); // refills the algorithms
+            if (!s.algorithm.empty())
+                if (TGLBEntry* a = fAlgorithm->FindEntry(s.algorithm.c_str())) fAlgorithm->Select(a->EntryId());
+        }
+
+    HandleMyButton();
+}
+
+void CXHist1DPlayer::RestoreFit(TH1* hist, TVirtualPad* pad, const CXFitRecord& record)
+{
+    if (hist == nullptr || pad == nullptr) return;
+
+    ApplyFitSettings(record.settings);
+
+    fCurrentHist = hist;
+    pad->cd();
+
+    // same steps as Set + clicks + double click
+    DoNewFit = true;
+    fMainWindow->GetCanvas()->Connect("ProcessedEvent(Int_t, Int_t, Int_t, TObject*)", "CXHist1DPlayer", this,
+                                      "HandleMouse(Int_t,Int_t,Int_t, TObject*)");
+    fCurrentFit = new CXFit(hist, pad, this, fMainWindow->GetWSManager()->GetActiveWorkspace());
+    fListOfFitObjects->Add(fCurrentFit);
+
+    fCurrentFit->AddArrow(record.range_min);
+    for (auto& p : record.peaks) fCurrentFit->AddArrow(p.seed, p.mean_fixed);
+    fCurrentFit->AddArrow(record.range_max);
+    if (record.bind_fwhm) fCurrentFit->BindFWHM(true);
+    if (record.bind_lt) fCurrentFit->BindLT(true);
+    if (record.bind_rt) fCurrentFit->BindRT(true);
+
+    DoNewFit = false;
+    fFitResultsBox->RemoveAll();
+    fCurrentFit->Fit();
+    fListOfFitObjectsSaved->Add(fCurrentFit->Clone());
+    fCurrentFit = nullptr;
+
+    fMainWindow->RefreshPads();
 }
 
 ClassImp(CXHist1DPlayer)

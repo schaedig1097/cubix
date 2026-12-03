@@ -36,6 +36,8 @@
 
 #include "TObject.h"
 
+#include "CXAnalysisSuite.h"
+
 #include <sstream>
 #include <vector>
 
@@ -72,6 +74,9 @@ class CXFit : public TObject
     Bool_t fBindLT   = false;
     Bool_t fBindRT   = false;
 
+    CXFitRecord fRecord;           //! structured result of the last fit
+    Bool_t      fHasResult = false; //!
+
   public:
     CXFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWorkspace* _workspace = nullptr);
     CXFit(const CXFit& other);            // Copy constructor
@@ -82,7 +87,7 @@ class CXFit : public TObject
 
     void UpdateFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWorkspace* _workspace = nullptr);
 
-    void AddArrow(Double_t Energy);
+    void AddArrow(Double_t Energy, Bool_t MeanFixed = false);
     void RemoveArrow(CXArrow* arrow = nullptr);
     void DrawArrows();
     void Update();
@@ -94,6 +99,14 @@ class CXFit : public TObject
     Double_t Residue(Double_t* xx, Double_t* pp);
 
     TVirtualPad* GetPad() { return fPad; }
+    TH1*         GetHistogram() { return fHistogram; }
+    TF1*         GetFitFunction() { return fFitFunction; }
+    TF1*         GetBackFunction() { return fBackFunction; }
+    TList*       GetListOfPeaks() { return fListOfPeaks; }
+
+    //! Structured result of the last successful call to Fit()
+    const CXFitRecord& GetRecord() const { return fRecord; }
+    Bool_t             HasResult() const { return fHasResult; }
 
     void Clear(TVirtualPad* pad = nullptr);
 

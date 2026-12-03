@@ -27,6 +27,20 @@ endif()
 
 add_library(cubix::${PROJECT_NAME} ALIAS ${PROJECT_NAME})
 
+# JSON (header only, used by the analysis suites): system nlohmann_json, or the copy shipped with tkn-lib
+find_package(nlohmann_json 3 QUIET)
+if(nlohmann_json_FOUND)
+    get_target_property(NLOHMANN_JSON_INCLUDES nlohmann_json::nlohmann_json INTERFACE_INCLUDE_DIRECTORIES)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${NLOHMANN_JSON_INCLUDES})
+    print("    ...Using nlohmann_json ${nlohmann_json_VERSION}")
+elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../../tkn-lib/src/builder/json.hpp)
+    target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../tkn-lib/src/builder)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE CX_JSON_FROM_TKN)
+    print("    ...Using the nlohmann json header of tkn-lib")
+else()
+    message(FATAL_ERROR "nlohmann json not found: install nlohmann-json or check out the tkn-lib submodule")
+endif()
+
 # directories for includes
 target_include_directories( ${PROJECT_NAME}
     PUBLIC

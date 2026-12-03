@@ -37,6 +37,9 @@
 #include "TGFrame.h"
 
 #include <map>
+#include <vector>
+
+class TGComboBox;
 
 using namespace std;
 
@@ -52,6 +55,9 @@ private:
     TList            *fWidgets; ///< label and text field widgets created in
 
     map<TString, TString* > fMappingOfReturnValues;
+    map<TString, TGComboBox* > fCombos;
+
+    Bool_t *fAccepted = nullptr; ///< set to true when the dialog is closed with OK
 
 public:
     CXDialogBox(const TGWindow *main = nullptr, const char *title = "ROOT Dialog");
@@ -59,7 +65,12 @@ public:
 
     virtual void Add(const TString &argname, TString &value);
 
+    //! Adds a drop-down list: value receives the text of the selected choice (initially selected if found)
+    virtual void AddCombo(const TString &argname, TString &value, const std::vector<TString> &choices);
+
     virtual void Popup();
+    //! Same as Popup(), accepted tells if the dialog was closed with OK
+    void Popup(Bool_t *accepted);
 
     void HandleButtons(int id=-1);
 

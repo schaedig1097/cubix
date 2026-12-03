@@ -36,4 +36,7 @@
 #pragma link C++ class CXNucleusBox+;
 #pragma link C++ class CXDialogBox+;
 #pragma link C++ class CXAngCorrPlayer+;
+#pragma link C++ class CXSuiteManager+;
+#pragma link C++ class CXSuiteSaveDialog+;
+#pragma link C++ class CXSuiteMarker+;
 #endif

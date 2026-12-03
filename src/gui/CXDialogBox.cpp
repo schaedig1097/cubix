@@ -33,12 +33,14 @@
 
 #include "CXDialogBox.h"
 
+#include <algorithm>
 #include <iostream>
 
 #include "TMath.h"
 #include "TGLabel.h"
 #include "TGTextEntry.h"
 #include "TGButton.h"
+#include "TGComboBox.h"
 #include "TVirtualX.h"
 
 using namespace std;
@@ -92,6 +94,43 @@ void CXDialogBox::Add(const TString &argname, TString &value)
    fWidgets->Add(t);   // TGTextBuffer will be deleted by TGTextEntry
 
    fMappingOfReturnValues[argname] = &value;
+}
+
+void CXDialogBox::AddCombo(const TString &argname, TString &value, const std::vector<TString> &choices)
+{
+    if(fMappingOfReturnValues.count(argname)) {
+        cout << argname << " already present in the arguments, skipped" << endl;
+        return;
+    }
+
+    TGLabel    *l = new TGLabel(this, argname);
+    TGComboBox *c = new TGComboBox(this);
+    Int_t selected = 0;
+    for (size_t i = 0; i < choices.size(); i++) {
+        c->AddEntry(choices[i], i);
+        if (choices[i] == value) selected = i;
+    }
+    if (!choices.empty()) c->Select(selected, kFALSE);
+    // wide enough for the longest entry
+    UInt_t width = 260;
+    for (auto &ch : choices)
+        width = std::max<UInt_t>(width, gVirtualX->TextWidth(TGTextLBEntry::GetDefaultFontStruct(), ch.Data(), ch.Length()) + 40);
+    c->Resize(std::min<UInt_t>(width, 600), 22);
+    AddFrame(l, fL1);
+    AddFrame(c, fL2);
+
+    fWidgets->Add(l);
+    fWidgets->Add(c);
+
+    fMappingOfReturnValues[argname] = &value;
+    fCombos[argname] = c;
+}
+
+void CXDialogBox::Popup(Bool_t *accepted)
+{
+    fAccepted = accepted;
+    if (fAccepted) *fAccepted = kFALSE;
+    Popup();
 }
 
 void CXDialogBox::Popup()
@@ -197,6 +236,11 @@ void CXDialogBox::HandleButtons(int id)
                 *fMappingOfReturnValues[label_name] = entry->GetText();
             }
         }
+        for (auto &combo : fCombos) {
+            auto *entry = dynamic_cast<TGTextLBEntry*>(combo.second->GetSelectedEntry());
+            *fMappingOfReturnValues[combo.first] = entry ? entry->GetText()->GetString() : "";
+        }
+        if (fAccepted) *fAccepted = kTRUE;
         this->CloseWindow();
     }
     if(id == kCancel) this->CloseWindow();

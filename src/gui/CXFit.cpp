@@ -111,7 +111,7 @@ void CXFit::UpdateFit(TH1* hist, TVirtualPad* pad, CXHist1DPlayer* player, CXWor
     Update();
 }
 
-void CXFit::AddArrow(Double_t Energy)
+void CXFit::AddArrow(Double_t Energy, Bool_t MeanFixed)
 {
     Int_t Bin = fHistogram->FindBin(Energy);
     Double_t Value = fHistogram->GetBinContent(Bin);
@@ -121,6 +121,7 @@ void CXFit::AddArrow(Double_t Energy)
     auto *arrow = new CXArrow(this,Energy,(Value + MaxGlob/100.) ,(Value +MaxGlob/15.),0.01,0.03,"<|");
     arrow->SetAngle(30);
     arrow->SetLineWidth(2);
+    if (MeanFixed) arrow->SetMeanFixed(true);
     arrow->Draw();
 
     fListOfArrows->Add(arrow);
@@ -256,6 +257,8 @@ void CXFit::Fit()
     }
 
     fsavedStream.str("");
+    fHasResult = false;
+    fRecord    = CXFitRecord();
 
     ROOT::Math::MinimizerOptions::SetDefaultMinimizer(fPlayer->GetMinimizer(), fPlayer->GetAlgorithm());
     ROOT::Math::MinimizerOptions::SetDefaultTolerance(fPlayer->GetTolerance());
@@ -465,6 +468,21 @@ void CXFit::Fit()
         gbash_color->WarningMessage("Oups... Error in fitting histogram");
         return;
     }
+
+    // structured copy of the fit, used by the analysis suites
+    fRecord.range_min = fBackgd[0];
+    fRecord.range_max = fBackgd[1];
+    fRecord.bind_fwhm = bindFWHM;
+    fRecord.bind_lt   = bindLT;
+    fRecord.bind_rt   = bindRT;
+    fRecord.valid     = r->IsValid();
+    fRecord.chi2      = r->Chi2();
+    fRecord.ndf       = r->Ndf();
+    fRecord.pvalue    = r->Prob();
+    fRecord.params.assign(r->GetParams(), r->GetParams() + NPars);
+    fRecord.param_errors.assign(r->GetErrors(), r->GetErrors() + NPars);
+    fRecord.settings = fPlayer->GetFitSettings();
+    if (fWorkspace) fRecord.workspace = fWorkspace->GetName();
 
     // Extract Background
     delete fBackFunction;
@@ -680,6 +698,25 @@ void CXFit::Fit()
         fPlayer->PrintInListBox(text.str(), kInfo);
         text.str("");
 
+        CXPeakResult res;
+        res.seed          = fEnergies[i];
+        res.mean_fixed    = fFixedMean.at(i);
+        res.centroid      = Mean;
+        res.centroid_err  = MeanErr;
+        res.amplitude     = Max;
+        res.amplitude_err = MaxErr;
+        res.fwhm          = FWHM;
+        res.fwhm_err      = FWHMErr;
+        res.fwhm_real     = FWHM_Real;
+        res.fwhm_real_err = FWHM_Real_err;
+        res.left_tail     = LeftTailParam;
+        res.right_tail    = RightTailParam;
+        res.area          = Area_calc;
+        res.area_err      = Area_peak_calcErr;
+        res.area_eff      = Area_eff;
+        res.area_eff_err  = Area_eff_err;
+        fRecord.peaks.push_back(res);
+
         if (Area_eff > 0.)
         {
             text << left << setw(11) << Form("%s area", fWorkspace->GetName()) << ": " << setprecision(7) << setw(10)
@@ -692,6 +729,8 @@ void CXFit::Fit()
     }
 
     fsavedStream << endl;
+
+    fHasResult = true;
 
     fFitFunction->Draw("same");
 

@@ -16,6 +16,14 @@ CXWorkspace ${HOME}/Cubix_Workspaces
 
 Default_WS None
 
+######################
+### ANALYSIS SUITE ###
+######################
+
+# Analysis suite (suite.json, or its folder) opened when launching cubix
+
+Default_Suite None
+
 ####################
 ### Plot options ###
 ####################

@@ -40,6 +40,8 @@
 #include "TGNumberEntry.h"
 #include "TObject.h"
 
+#include "CXAnalysisSuite.h"
+
 using namespace std;
 
 class CXMainWindow;
@@ -55,6 +57,7 @@ class CXHist1DPlayer;
 class CXFit;
 class CXBgdFit;
 class CXWorkspace;
+class TGLabel;
 
 class CXHist1DPlayer : public TGVerticalFrame
 {
@@ -112,6 +115,7 @@ class CXHist1DPlayer : public TGVerticalFrame
     TList* fListOfPeakFunctions = nullptr;
 
     TGListBox* fFitResultsBox = nullptr;
+    TGLabel*   fSuiteLabel    = nullptr;
 
     CXFit*    fCurrentFit    = nullptr;
     CXBgdFit* fCurrentBgdFit = nullptr;
@@ -154,6 +158,17 @@ class CXHist1DPlayer : public TGVerticalFrame
     Int_t       GetPrintLevel() { return fPrintLevel->GetNumber(); }
 
     void SaveFit();
+
+    //! Current state of the peak fit options
+    CXFitSettings GetFitSettings();
+    //! Sets the peak fit options (used to redo a fit saved in an analysis suite)
+    void ApplyFitSettings(const CXFitSettings& settings);
+    //! Recreates a fit from its record on hist (drawn in pad) and fits it
+    void RestoreFit(TH1* hist, TVirtualPad* pad, const CXFitRecord& record);
+    //! Fits with a result drawn in pad
+    std::vector<CXFit*> GetFitsOfPad(TVirtualPad* pad);
+    //! Shows the name of the active analysis suite ("" = none)
+    void SetSuiteLabel(const TString& name);
 
     ClassDef(CXHist1DPlayer, 0);
 };

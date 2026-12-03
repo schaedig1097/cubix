@@ -55,6 +55,7 @@ class CXBgdUtility;
 class CXGuiToolbar;
 class TGPopupMenu;
 class TGraphErrors;
+class TDirectory;
 class CXFileList;
 class CXGuiENSDFPlayer;
 class CXHist1DPlayer;
@@ -69,6 +70,7 @@ class CXNucChart;
 class TGCanvas;
 class CXRadReader;
 class CXSavedList;
+class CXSuiteManager;
 
 using namespace std;
 
@@ -102,7 +104,8 @@ public:
         M_FileListUtility,
         M_Eff,
         M_SavedList,
-        M_WSManager
+        M_WSManager,
+        M_SuiteManager
     };
 
 protected:
@@ -139,6 +142,7 @@ protected:
     TGCompositeFrame *fEIntensity = nullptr;
     TGCompositeFrame *fSavedListTab = nullptr;
     TGCompositeFrame *fWSManagerTab = nullptr;
+    TGCompositeFrame *fSuiteManagerTab = nullptr;
 
     TGCanvas *fTGCanvas = nullptr;
 
@@ -160,6 +164,7 @@ protected:
     CXRadCubePlayer *fRadCubePlayer = nullptr;
     CXSavedList *fSavedList = nullptr;
     CXWSManager *fWSManager = nullptr;
+    CXSuiteManager *fSuiteManager = nullptr;
 
     TGStatusBar *fStatusBar = nullptr;
     TVirtualPadEditor *fEditor = nullptr;
@@ -177,6 +182,7 @@ protected:
     Bool_t IsFileListUtilityEnabled{};
     Bool_t IsSavedListEnabled{};
     Bool_t IsWSManagerEnabled{};
+    Bool_t IsSuiteManagerEnabled{};
 
     Bool_t IsStatsShown = false;
     Bool_t IsTitleShown = false;
@@ -296,6 +302,16 @@ public:
     void LoadWorkSpace(TString _ws) { fWSManager->LoadWS(_ws); }
 
     CXAngCorrPlayer *GetAngCorrPlayer() { return fAngCorrPlayer; }
+    CXHist1DPlayer *GetHist1DPlayer() { return fHist1DPlayer; }
+    CXSuiteManager *GetSuiteManager() { return fSuiteManager; }
+    void ShowSuiteManager();
+
+    /// Records in hist the file and the path in the file it was read from
+    static void SetHistSource(TH1 *hist, const TString &file, const TString &object_path);
+    /// Records in hist that it was read from the directory dir (TH1::AddDirectory is off in cubix: call it when reading)
+    static void SetHistSource(TH1 *hist, TDirectory *dir);
+    /// File and path in the file a histogram was read from (false if unknown)
+    static Bool_t GetHistSource(TH1 *hist, TString &file, TString &object_path);
 
 protected:
 private:
