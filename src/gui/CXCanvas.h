@@ -142,6 +142,7 @@ public:
    Int_t GetEnabledShortcuts() { return fEnabledShortcuts; }
 
    void SetPickable(Bool_t mode = kTRUE); // *TOGGLE*
+   void LockFrames(TPad *pad); ///< frames (and sub-pads) cannot be picked or moved
    Int_t GetPickable() { return fPickable; }
 
    TH1* FindHisto(TVirtualPad *pad = nullptr);

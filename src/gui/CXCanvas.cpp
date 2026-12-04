@@ -268,6 +268,10 @@ void CXCanvas::HandleInput(EEventType event, Int_t px, Int_t py)
 
     if (fFreezed) return;
 
+    // the frame of a pad is recreated each time the pad is cleared (new histogram, fits...) and loses its
+    // kCannotPick bit: lock it again before the pick, so a click-drag in the spectrum never moves the frame
+    if (!fPickable && (event == kButton1Down || event == kMouseMotion)) LockFrames(this);
+
     TPad*    pad;
     TPad*    prevSelPad = (TPad*) fSelectedPad;
     TObject* prevSelObj = fSelected;
@@ -1396,12 +1400,35 @@ void CXCanvas::SetVenerMode(Int_t value)
     fVenerMode = value;
 }
 
+void CXCanvas::LockFrames(TPad *pad)
+{
+    // no GetFrame(): it would create a frame in an empty pad
+    TIter next(pad->GetListOfPrimitives());
+    while (TObject *o = next())
+    {
+        if (o->InheritsFrom(TFrame::Class()))
+        {
+            o->SetBit(TObject::kCannotPick);
+            o->SetBit(TBox::kCannotMove);
+        }
+        else if (o->InheritsFrom(TPad::Class()))
+        {
+            o->SetBit(TPad::kCannotMove);
+            LockFrames((TPad *)o);
+        }
+    }
+}
+
 void CXCanvas::SetPickable(Bool_t mode)
 {
     fCanvas->GetFrame()->SetBit(TObject::kCannotPick,!mode);
+    fCanvas->GetFrame()->SetBit(TBox::kCannotMove,!mode);
     fPickable = mode;
     for(auto &&pad: *GetListOfPrimitives()) {
-        if(pad->InheritsFrom(TPad::Class())) ((TPad*)pad)->GetFrame()->SetBit(TObject::kCannotPick,!mode);
+        if(pad->InheritsFrom(TPad::Class())) {
+            ((TPad*)pad)->GetFrame()->SetBit(TObject::kCannotPick,!mode);
+            ((TPad*)pad)->GetFrame()->SetBit(TBox::kCannotMove,!mode);
+        }
     }
 }
 
